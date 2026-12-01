@@ -218,7 +218,7 @@ function renderBoard() {
     empty.style.display = "block";
     empty.innerHTML = JOBS.length
       ? "<b>Nothing matches those filters</b>Widen the search or clear a filter."
-      : "<b>No jobs on the board yet</b>Forward a portal email to the ingest address, or paste one in under <em>Add jobs</em>.";
+      : "<b>No jobs on the board yet</b>The email feed is awaiting setup. New imported jobs will appear here automatically.";
     return;
   }
   empty.style.display = "none";
@@ -420,34 +420,7 @@ function savePrefs() {
     .catch(function (e) { toast("Couldn't save: " + e.message, 5000); });
 }
 
-function pasteIngest() {
-  var body = $("#pasteBody").value.trim();
-  if (!body) return toast("Paste an email in first");
-  var btn = $("#pasteGo"), st = $("#pasteStatus");
-  btn.disabled = true; st.innerHTML = '<span class="spin"></span> Reading it...';
-  authFetch(FUNCS + "/vms-ingest", {
-    method: "POST",
-    body: JSON.stringify({
-      text: body,
-      subject: $("#pasteSubject").value || ("Pasted by " + ((me && me.name) || "a consultant")),
-      source_key: $("#pasteSource").value || undefined,
-      method: "paste",
-    }),
-  }).then(function (res) {
-    return res.json().then(function (d) {
-      if (!res.ok) throw new Error(d.error || "Ingest failed");
-      st.textContent = d.found
-        ? d.found + " job" + (d.found === 1 ? "" : "s") + " read · " + d.inserted + " added to the board" +
-          (d.found - d.inserted > 0 ? " · " + (d.found - d.inserted) + " already there" : "") +
-          (d.source ? " · " + sourceName(d.source) : "")
-        : "No jobs found in that text.";
-      if (d.inserted) { $("#pasteBody").value = ""; return loadAll(true); }
-    });
-  }).catch(function (e) {
-    st.textContent = "";
-    toast("Couldn't read that: " + e.message, 6000);
-  }).then(function () { btn.disabled = false; });
-}
+function pasteIngest(){toast("Email import is awaiting mailbox and processor confirmation.",6000);}
 
 function renderFeed() {
   var last = {}, counts = {};

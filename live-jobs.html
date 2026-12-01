@@ -191,7 +191,7 @@ a.btn{text-decoration:none;display:inline-block} .feed-notice{background:#fff8e1
       <a class="btn sm" href="index.html">← Outreach</a><nav class="tabs" role="tablist">
         <button role="tab" data-view="board" aria-selected="true">Board</button>
         <button role="tab" data-view="alerts" aria-selected="false">My alerts</button>
-        <button role="tab" data-view="add" aria-selected="false">Add jobs</button>
+        <button role="tab" data-view="add" aria-selected="false">Email feed</button>
         <button role="tab" data-view="feed" aria-selected="false">Feed health</button>
       </nav>
       <div class="who"><span id="whoName"></span><button class="btn sm" id="signOut">Sign out</button></div>
@@ -273,30 +273,28 @@ a.btn{text-decoration:none;display:inline-block} .feed-notice{background:#fff8e1
 
     <section class="view" id="view-add">
       <div class="sect">
-        <h3>Paste a job email</h3>
+        <h3>Connect job emails</h3>
         <p class="hint">
-          Paste anything a portal has sent you - one shift or a whole table of them. It gets read,
-          split into individual jobs, de-duplicated against what's already on the board, and anyone
-          whose rules match gets alerted.
+          Email import is awaiting confirmation of the receiving mailbox and the email-processing provider. Scott is completing the setup. No emails are imported from this page until that is confirmed.
         </p>
         <div class="grid2" style="margin-bottom:12px">
           <label class="fld"><span>Portal (optional - otherwise worked out from the text)</span>
-            <select class="inp" id="pasteSource"><option value="">Work it out</option></select></label>
+            <select class="inp" id="pasteSource" disabled><option value="">Work it out</option></select></label>
           <label class="fld"><span>Subject (optional)</span>
-            <input class="inp" id="pasteSubject" placeholder="e.g. New shifts released - UHNM"></label>
+            <input class="inp" id="pasteSubject" disabled placeholder="e.g. New shifts released - UHNM"></label>
         </div>
         <label class="fld"><span>The email, or the table of shifts</span>
-          <textarea class="inp" id="pasteBody" style="min-height:230px"
+          <textarea class="inp" id="pasteBody" disabled style="min-height:230px"
             placeholder="Paste here..."></textarea></label>
         <div class="toolbar">
-          <button class="btn primary" id="pasteGo">Read it and add the jobs</button>
+          <button class="btn primary" id="pasteGo" disabled>Email import awaiting setup</button>
           <span id="pasteStatus" class="mutednote" style="margin:0"></span>
         </div>
       </div>
       <div class="sect">
         <h3>Automatic email feed</h3>
         <p class="hint">
-          The inbox connection is awaiting setup. Until it is connected, paste job emails here to add them to the shared board.
+          The inbox connection is awaiting setup. Email import is disabled until the mailbox and processing route are confirmed.
         </p>
         <div id="feedSetup" class="mutednote"></div>
       </div>

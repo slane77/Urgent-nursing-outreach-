@@ -16,8 +16,8 @@ last 90 days in pages of 500.
 ## Inbound connection
 Automatic mailbox ingestion has NOT been verified. No inbox or forwarding rule was
 configured in this change. The job-email example was not available to this task.
-Paste email text in Add jobs until the receiving mailbox and source email have been
-confirmed. Existing records have been preserved; they are not independently verified
+The new page keeps email import disabled until the receiving mailbox, source email
+and permission to use the existing Anthropic parser have been confirmed. Existing records have been preserved; they are not independently verified
 live vacancies. The feed screen says Imported rather than implying a portal is connected.
 
 The existing vms-ingest endpoint accepts authenticated staff paste requests and the
@@ -27,8 +27,9 @@ Portal changes/cancellations are not automatically reconciled; staff must update
 
 ## Deployment
 1. Apply sql/live-jobs-access.sql via a Supabase migration on the existing project.
-2. Deploy supabase/functions/vms-alerts/index.ts and vms-ingest/index.ts.
-   Both authenticate inside the function; retain verify_jwt=false.
+2. vms-alerts is deployed. vms-ingest changes are prepared but NOT deployed:
+   automatic approval review requires confirmation of Anthropic processing and the
+   source mailbox. Do not enable the page importer or deploy vms-ingest until resolved.
 3. Publish the frontend from GitHub main, preserving the existing Vercel deployment.
 4. Redirect the old vms-board function to the Vercel Live jobs page.
 5. Keep the existing daily digest/expiry schedules; run vms-alert-sweep every 2 minutes.
@@ -49,5 +50,7 @@ deno check supabase/functions/vms-alerts/index.ts supabase/functions/vms-ingest/
 
 Behaviour checks cover URL safety, missing titles, rule deletion, API pagination,
 unsaved edits, rejected claims and job matching. Database access/claim checks must
-also run with staff and non-staff JWT claims. Browser testing requires a working
-computer session; it was unavailable during this change.
+also run with staff and non-staff JWT claims. All 20 behaviour checks and Deno type checks passed in GitHub Actions. Database
+checks verified staff access, isolation of non-staff users, prevention of conflicting
+claims, and blocked self-elevation. Tests rolled back without retaining data.
+Browser testing requires a working computer session; it was unavailable during this change.
