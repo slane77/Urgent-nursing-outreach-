@@ -1,0 +1,332 @@
+<!DOCTYPE html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Live jobs | Day Webster Group</title>
+<style>
+  *,*::before,*::after{box-sizing:border-box}
+  :root{
+    --ink:#10151c; --ink-2:#44505f; --ink-3:#7d8a99;
+    --line:#e2e7ee; --line-2:#eef2f7;
+    --bg:#f5f7fa; --panel:#fff;
+    --brand:#0b3c7d; --brand-2:#1565c0;
+    --good:#0f7a4d; --warn:#b4690e; --bad:#b3261e;
+    --new:#fff8e1; --new-line:#f0c14b;
+    --r:10px;
+    --mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+  }
+  html,body{margin:0;padding:0}
+  body{
+    font:14px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
+    color:var(--ink); background:var(--bg); -webkit-font-smoothing:antialiased;
+  }
+  button,input,select,textarea{font:inherit;color:inherit}
+  button{cursor:pointer}
+  a{color:var(--brand-2)}
+
+  #login{min-height:100vh;display:grid;place-items:center;padding:24px}
+  .card{background:var(--panel);border:1px solid var(--line);border-radius:14px;box-shadow:0 1px 2px rgba(16,21,28,.04),0 8px 24px rgba(16,21,28,.06)}
+  #login .card{width:100%;max-width:380px;padding:30px 28px}
+  .brandmark{display:flex;align-items:center;gap:10px;margin-bottom:22px}
+  .brandmark .dot{width:30px;height:30px;border-radius:8px;background:linear-gradient(135deg,var(--brand),var(--brand-2));flex:none}
+  .brandmark h1{margin:0;font-size:16px;font-weight:680;letter-spacing:-.01em}
+  .brandmark p{margin:1px 0 0;font-size:12px;color:var(--ink-3)}
+  label.fld{display:block;margin-bottom:13px}
+  label.fld span{display:block;font-size:12px;font-weight:600;color:var(--ink-2);margin-bottom:5px}
+  .inp{width:100%;padding:9px 11px;border:1px solid var(--line);border-radius:8px;background:#fff;outline:none}
+  .inp:focus{border-color:var(--brand-2);box-shadow:0 0 0 3px rgba(21,101,192,.12)}
+  .btn{padding:9px 15px;border:1px solid var(--line);border-radius:8px;background:#fff;font-weight:570;white-space:nowrap}
+  .btn:hover{background:var(--line-2)}
+  .btn.primary{background:var(--ink);border-color:var(--ink);color:#fff}
+  .btn.primary:hover{background:#000}
+  .btn.full{width:100%;justify-content:center;padding:10px}
+  .btn.sm{padding:5px 10px;font-size:12.5px;border-radius:7px}
+  .btn:disabled{opacity:.5;cursor:default}
+  .msg{padding:9px 11px;border-radius:8px;font-size:13px;margin-bottom:14px;display:none}
+  .msg.err{display:block;background:#fdecea;color:#8c1d18;border:1px solid #f6c9c4}
+  .msg.ok{display:block;background:#e7f4ed;color:#0b5c3a;border:1px solid #bfe0cd}
+
+  #app{display:none;min-height:100vh;flex-direction:column}
+  header.top{background:var(--panel);border-bottom:1px solid var(--line);position:sticky;top:0;z-index:30}
+  .top-in{max-width:1500px;margin:0 auto;padding:11px 20px;display:flex;align-items:center;gap:18px;flex-wrap:wrap}
+  .top .brandmark{margin:0}
+  nav.tabs{display:flex;gap:2px;margin-left:auto;flex-wrap:wrap}
+  nav.tabs button{background:none;border:none;padding:7px 13px;border-radius:8px;font-weight:570;color:var(--ink-2)}
+  nav.tabs button:hover{background:var(--line-2);color:var(--ink)}
+  nav.tabs button[aria-selected="true"]{background:var(--ink);color:#fff}
+  .who{display:flex;align-items:center;gap:9px;font-size:12.5px;color:var(--ink-3);padding-left:14px;border-left:1px solid var(--line)}
+  main{flex:1;max-width:1500px;width:100%;margin:0 auto;padding:18px 20px 60px}
+  .view{display:none}
+  .view.on{display:block}
+
+  .stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(132px,1fr));gap:10px;margin-bottom:16px}
+  .stat{background:var(--panel);border:1px solid var(--line);border-radius:var(--r);padding:11px 13px}
+  .stat b{display:block;font-size:22px;font-weight:660;letter-spacing:-.02em;line-height:1.15}
+  .stat span{font-size:11.5px;color:var(--ink-3);text-transform:uppercase;letter-spacing:.05em;font-weight:600}
+  .stat.hot b{color:var(--warn)}
+
+  .filters{background:var(--panel);border:1px solid var(--line);border-radius:var(--r);padding:11px 13px;margin-bottom:14px;display:flex;gap:9px;flex-wrap:wrap;align-items:center}
+  .filters .inp{padding:7px 10px;border-radius:7px}
+  .filters .grow{flex:1 1 220px;min-width:180px}
+  .chk{display:flex;align-items:center;gap:6px;font-size:13px;color:var(--ink-2);white-space:nowrap;cursor:pointer}
+  .chk input{margin:0;cursor:pointer}
+  .srcbar{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:14px}
+  .pill{border:1px solid var(--line);background:var(--panel);border-radius:999px;padding:5px 12px;font-size:12.5px;font-weight:560;color:var(--ink-2);display:flex;align-items:center;gap:7px}
+  .pill[aria-pressed="true"]{background:var(--ink);border-color:var(--ink);color:#fff}
+  .pill .n{font-variant-numeric:tabular-nums;opacity:.7;font-size:11.5px}
+
+  .tablewrap{background:var(--panel);border:1px solid var(--line);border-radius:var(--r);overflow:hidden}
+  table{width:100%;border-collapse:collapse}
+  thead th{
+    text-align:left;font-size:11px;text-transform:uppercase;letter-spacing:.05em;
+    color:var(--ink-3);font-weight:660;padding:9px 12px;background:#fafbfd;
+    border-bottom:1px solid var(--line);position:sticky;top:57px;z-index:10;white-space:nowrap
+  }
+  thead th.sortable{cursor:pointer;user-select:none}
+  thead th.sortable:hover{color:var(--ink)}
+  tbody td{padding:10px 12px;border-bottom:1px solid var(--line-2);vertical-align:top}
+  tbody tr{cursor:pointer}
+  tbody tr:hover{background:#f8fafc}
+  tbody tr.isnew{background:var(--new);box-shadow:inset 3px 0 0 var(--new-line)}
+  tbody tr.isnew:hover{background:#fff3cd}
+  .role{font-weight:620;color:var(--ink)}
+  .sub{font-size:12.5px;color:var(--ink-3);margin-top:2px}
+  .when{font-variant-numeric:tabular-nums;font-weight:570;white-space:nowrap}
+  .rate{font-variant-numeric:tabular-nums;font-weight:620;color:var(--good);white-space:nowrap}
+  .tag{display:inline-block;font-size:11px;font-weight:620;padding:2px 8px;border-radius:999px;white-space:nowrap}
+  .tag.new{background:#fff3cd;color:#7a5600}
+  .tag.working{background:#e3f0ff;color:#0b4a8f}
+  .tag.submitted{background:#ede7f6;color:#4a2c80}
+  .tag.filled{background:#e7f4ed;color:#0b5c3a}
+  .tag.lost{background:#fdecea;color:#8c1d18}
+  .tag.expired{background:#eef2f7;color:#6b7785}
+  .tag.src{background:#eef2f7;color:#44505f;font-weight:560}
+  .empty{padding:50px 20px;text-align:center;color:var(--ink-3)}
+  .empty b{display:block;font-size:15px;color:var(--ink-2);margin-bottom:5px}
+
+  #scrim{position:fixed;inset:0;background:rgba(16,21,28,.4);display:none;z-index:40}
+  #scrim.on{display:block}
+  #drawer{
+    position:fixed;top:0;right:0;bottom:0;width:min(500px,100%);background:var(--panel);
+    border-left:1px solid var(--line);z-index:50;transform:translateX(100%);
+    transition:transform .18s ease;display:flex;flex-direction:column
+  }
+  #drawer.on{transform:none}
+  .dr-head{padding:16px 20px;border-bottom:1px solid var(--line);display:flex;gap:12px;align-items:flex-start}
+  .dr-head h2{margin:0;font-size:16px;font-weight:660;letter-spacing:-.01em}
+  .dr-body{padding:16px 20px;overflow:auto;flex:1}
+  .dr-foot{padding:13px 20px;border-top:1px solid var(--line);display:flex;gap:8px;flex-wrap:wrap;background:#fafbfd}
+  .kv{display:grid;grid-template-columns:116px 1fr;gap:7px 12px;font-size:13.5px;margin-bottom:16px}
+  .kv dt{color:var(--ink-3);font-weight:560}
+  .kv dd{margin:0;font-weight:520}
+  .x{margin-left:auto;background:none;border:none;font-size:22px;line-height:1;color:var(--ink-3);padding:0 3px}
+  .x:hover{color:var(--ink)}
+
+  .sect{background:var(--panel);border:1px solid var(--line);border-radius:var(--r);padding:17px 19px;margin-bottom:14px}
+  .sect h3{margin:0 0 4px;font-size:15px;font-weight:660;letter-spacing:-.01em}
+  .sect p.hint{margin:0 0 15px;font-size:13px;color:var(--ink-3);line-height:1.5}
+  .grid2{display:grid;grid-template-columns:repeat(auto-fit,minmax(215px,1fr));gap:12px}
+  .rule{border:1px solid var(--line);border-radius:var(--r);padding:14px;margin-bottom:11px;background:#fcfdfe}
+  .rule.off{opacity:.55}
+  .rule-head{display:flex;align-items:center;gap:10px;margin-bottom:11px}
+  .rule-head input.name{flex:1;font-weight:620;border:none;background:none;padding:3px 0;border-bottom:1px dashed var(--line);outline:none}
+  .rule-head input.name:focus{border-bottom-color:var(--brand-2)}
+  textarea.inp{min-height:88px;resize:vertical;font-family:var(--mono);font-size:12.5px;line-height:1.5}
+  .toolbar{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:13px}
+  .spacer{flex:1}
+  .mutednote{font-size:12.5px;color:var(--ink-3);margin-top:9px;line-height:1.5}
+  code{background:var(--line-2);padding:1.5px 5px;border-radius:4px;font-family:var(--mono);font-size:12.5px}
+  .logrow{display:flex;gap:11px;align-items:baseline;padding:8px 0;border-bottom:1px solid var(--line-2);font-size:13px}
+  .logrow .t{font-variant-numeric:tabular-nums;color:var(--ink-3);font-size:12px;white-space:nowrap}
+  .logrow .s{font-weight:600}
+  .logrow .m{color:var(--ink-3);flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  #toast{
+    position:fixed;left:50%;bottom:26px;transform:translate(-50%,80px);background:var(--ink);color:#fff;
+    padding:10px 17px;border-radius:9px;font-size:13.5px;font-weight:540;z-index:70;opacity:0;
+    transition:transform .2s,opacity .2s;pointer-events:none;max-width:90vw
+  }
+  #toast.on{transform:translate(-50%,0);opacity:1}
+  .spin{display:inline-block;width:13px;height:13px;border:2px solid currentColor;border-right-color:transparent;border-radius:50%;animation:sp .6s linear infinite;vertical-align:-2px}
+  @keyframes sp{to{transform:rotate(360deg)}}
+  @media (max-width:860px){
+    thead{display:none}
+    tbody td{display:block;border:none;padding:3px 14px}
+    tbody tr{display:block;border-bottom:1px solid var(--line);padding:11px 0}
+    td[data-l]::before{content:attr(data-l) " ";font-size:11px;text-transform:uppercase;letter-spacing:.04em;color:var(--ink-3);font-weight:660;margin-right:5px}
+    .kv{grid-template-columns:1fr}
+    .kv dt{margin-top:7px}
+  }
+a.btn{text-decoration:none;display:inline-block} .feed-notice{background:#fff8e1;border:1px solid #f0c14b;border-radius:10px;padding:12px 16px;margin-bottom:16px;color:#71551c} .brandmark img{width:135px;height:auto} #rules:empty::after{content:'No rules saved yet.'} .btn:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible,a:focus-visible{outline:3px solid #1565c0;outline-offset:3px} @media(max-width:860px){.top-in{padding:12px}.who{border:0;padding-left:0}main{padding:14px 12px}nav.tabs{margin:0}.filters .inp{max-width:100%}}
+</style>
+</head>
+<body>
+
+<div id="login">
+  <div class="card">
+    <div class="brandmark">
+      <div class="dot"></div>
+      <div><h1>Live Job Board</h1><p>Day Webster &middot; agency portals</p></div>
+    </div>
+    <div class="msg" id="loginMsg"></div>
+    <form id="loginForm">
+      <label class="fld"><span>Work email</span>
+        <input class="inp" type="email" id="email" autocomplete="username" required></label>
+      <label class="fld"><span>Password</span>
+        <input class="inp" type="password" id="password" autocomplete="current-password" required></label>
+      <button class="btn primary full" type="submit" id="loginBtn">Sign in</button>
+    </form>
+    <p><a href="index.html">Open outreach sign-in</a></p>
+    <p class="mutednote">Same sign-in as the outreach system. If you haven't got an account, ask Scott to add you.</p>
+  </div>
+</div>
+
+<div id="app">
+  <header class="top">
+    <div class="top-in">
+      <div class="brandmark">
+        <div class="dot"></div>
+        <div><h1>Live Job Board</h1><p id="feedLine">Day Webster &middot; agency portals</p></div>
+      </div>
+      <a class="btn sm" href="index.html">← Outreach</a><nav class="tabs" role="tablist">
+        <button role="tab" data-view="board" aria-selected="true">Board</button>
+        <button role="tab" data-view="alerts" aria-selected="false">My alerts</button>
+        <button role="tab" data-view="add" aria-selected="false">Email feed</button>
+        <button role="tab" data-view="feed" aria-selected="false">Feed health</button>
+      </nav>
+      <div class="who"><span id="whoName"></span><button class="btn sm" id="signOut">Sign out</button></div>
+    </div>
+  </header>
+
+  <main>
+    <section class="view on" id="view-board">
+      <div class="feed-notice" id="feedNotice" role="status">Automatic mailbox feed: awaiting connection. Imported jobs appear below. The board checks for new jobs every 30 seconds.</div><div class="stats" id="stats"></div><p id="loadState" class="mutednote" role="status"></p>
+      <div class="srcbar" id="srcbar"></div>
+      <div class="filters">
+        <input class="inp grow" id="q" aria-label="Search jobs" placeholder="Search role, trust, ward, town, reference...">
+        <select class="inp" id="fProf" aria-label="Profession"><option value="">All professions</option></select>
+        <select class="inp" id="fRegion" aria-label="Region"><option value="">All regions</option></select>
+        <select class="inp" id="fStatus" aria-label="Job status">
+          <option value="open">Open (new + working)</option>
+          <option value="">Any status</option>
+          <option value="new">New</option>
+          <option value="working">Working</option>
+          <option value="submitted">Submitted</option>
+          <option value="filled">Filled</option>
+          <option value="lost">Lost</option><option value="expired">Expired</option>
+        </select>
+        <label class="chk"><input type="checkbox" id="fMine">Mine only</label>
+        <label class="chk"><input type="checkbox" id="fUnclaimed">Unclaimed</label>
+        <button class="btn sm" id="refresh">Refresh</button>
+      </div>
+      <div class="tablewrap">
+        <table>
+          <thead><tr>
+            <th class="sortable" data-s="title">Role</th>
+            <th>Client &amp; department</th>
+            <th class="sortable" data-s="location">Location</th>
+            <th class="sortable" data-s="shift_date">When</th>
+            <th class="sortable" data-s="rate">Rate</th>
+            <th>Source</th>
+            <th>Status</th>
+          </tr></thead>
+          <tbody id="rows"></tbody>
+        </table>
+        <div class="empty" id="boardEmpty" style="display:none"></div>
+      </div>
+    </section>
+
+    <section class="view" id="view-alerts">
+      <div class="sect">
+        <h3>How you get told</h3>
+        <p class="hint">Choose your matching rules and email frequency. New profiles start with alerts off. Alerts run on the server even when your browser is closed.</p>
+        <div class="grid2">
+          <label class="fld"><span>Alert me</span>
+            <select class="inp" id="alertMode">
+              <option value="instant">Straight away, as jobs land</option>
+              <option value="digest">Once a day, as a digest</option>
+              <option value="off">Not at all</option>
+            </select></label>
+          <label class="fld"><span>Division</span>
+            <input class="inp" id="myDivision" placeholder="e.g. AHP/HSS"></label>
+        </div>
+        <div class="toolbar"><button class="btn primary" id="savePrefs">Save</button></div>
+      </div>
+
+      <div class="sect">
+        <h3>What counts as a match</h3>
+        <p class="hint">
+          Each rule is a separate net - a job that fits <em>any</em> rule alerts you.
+          Within one rule, every box you fill must be satisfied, and a box left empty means
+          "don't care". So <code>Nursing</code> + <code>North West</code> means nursing jobs in the North West only.
+          Lists are comma separated.
+        </p>
+        <div id="rules"></div>
+        <div class="toolbar">
+          <button class="btn" id="addRule">+ Add a rule</button>
+          <div class="spacer"></div>
+          <button class="btn primary" id="saveRules">Save rules</button>
+        </div>
+        <p class="mutednote" id="ruleCount"></p>
+      </div>
+    </section>
+
+    <section class="view" id="view-add">
+      <div class="sect">
+        <h3>Connect job emails</h3>
+        <p class="hint">
+          Email import is awaiting confirmation of the receiving mailbox and the email-processing provider. Scott is completing the setup. No emails are imported from this page until that is confirmed.
+        </p>
+        <div class="grid2" style="margin-bottom:12px">
+          <label class="fld"><span>Portal (optional - otherwise worked out from the text)</span>
+            <select class="inp" id="pasteSource" disabled><option value="">Work it out</option></select></label>
+          <label class="fld"><span>Subject (optional)</span>
+            <input class="inp" id="pasteSubject" disabled placeholder="e.g. New shifts released - UHNM"></label>
+        </div>
+        <label class="fld"><span>The email, or the table of shifts</span>
+          <textarea class="inp" id="pasteBody" disabled style="min-height:230px"
+            placeholder="Paste here..."></textarea></label>
+        <div class="toolbar">
+          <button class="btn primary" id="pasteGo" disabled>Email import awaiting setup</button>
+          <span id="pasteStatus" class="mutednote" style="margin:0"></span>
+        </div>
+      </div>
+      <div class="sect">
+        <h3>Automatic email feed</h3>
+        <p class="hint">
+          The inbox connection is awaiting setup. Email import is disabled until the mailbox and processing route are confirmed.
+        </p>
+        <div id="feedSetup" class="mutednote"></div>
+      </div>
+    </section>
+
+    <section class="view" id="view-feed">
+      <div class="sect">
+        <h3>Portals</h3>
+        <p class="hint">Where jobs are coming from, and when each last delivered.</p>
+        <div id="sourceHealth"></div>
+      </div>
+      <div class="sect">
+        <h3>Last 40 deliveries</h3>
+        <p class="hint">Every inbound batch, what it was, and how many jobs came out of it.</p>
+        <div id="ingestLog"></div>
+      </div>
+    </section>
+  </main>
+</div>
+
+<div id="scrim"></div>
+<aside id="drawer" role="dialog" aria-modal="true" aria-labelledby="drTitle" aria-hidden="true">
+  <div class="dr-head">
+    <div><h2 id="drTitle"></h2><div class="sub" id="drSub"></div></div>
+    <button class="x" id="drClose" aria-label="Close">&times;</button>
+  </div>
+  <div class="dr-body" id="drBody"></div>
+  <div class="dr-foot" id="drFoot"></div>
+</aside>
+<div id="toast" role="status" aria-live="polite"></div>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.57.4"></script>
+<script src="js/config.js"></script>
+<script src="js/live-jobs.js?v=20261201"></script>
+</body>
+</html>
