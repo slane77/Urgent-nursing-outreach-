@@ -23,7 +23,7 @@ test('Children contacts outside England use their own source without becoming GP
 });
 test('Prepared list selection keeps its exact campaign and supports lead and live rows',()=>{
  const calls=[];const state={sourceFilter:'care_home',subTab:'eligible',dbStage:'new',outreachCampaign:'20261201-01'};
- const q={};for(const method of ['in','eq','ilike','is'])q[method]=(...args)=>{calls.push([method,...args]);return q;};
+ const q={};for(const method of ['in','eq','ilike','is','not'])q[method]=(...args)=>{calls.push([method,...args]);return q;};
  const ctx=vm.createContext({state,Date,isRecentImportView:()=>false});vm.runInContext(section('function applyContactFilters(query)', 'async function loadContactsPage('),ctx);ctx.applyContactFilters(q);
  assert.ok(calls.some(x=>x[0]==='in'&&x[1]==='status'&&x[2].join(',')==='lead,live'));
  assert.ok(calls.some(x=>x[0]==='ilike'&&x[2]==='%Outreach list: 20261201-01%'));

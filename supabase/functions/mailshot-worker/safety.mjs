@@ -39,6 +39,12 @@ export function matchesContactSource(contact, source, subSource) {
     return tags.every(t=>t.startsWith('gp surgery'));
   }
   if(source==='children_homes') return !isChildrenPublicSector(contact) && (notes.includes('ofsted register') || notes.includes('source: children homes')) && (!subSource || subSource==='all' || String(contact.department || '')===subSource);
+  if(source==='care_home') {
+    const audience=notes.match(/provider audience: (supported_living|complex_care_provider|review)\b/)?.[1];
+    if(audience==='review')return false;
+    if(audience && subSource!==audience)return false;
+    if(subSource==='care_home_general')return !audience && notes.includes('source: care home');
+  }
   const tag=SOURCE_TAGS[source];
   if(!tag || !notes.includes(tag.toLowerCase())) return false;
   return !subSource || subSource==='all' || String(contact.department || '')===subSource;

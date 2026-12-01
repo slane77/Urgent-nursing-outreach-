@@ -41,6 +41,7 @@ const state = {
   // Compose
   composeTemplateId: null,
   composeSourceFilter: 'all',
+  composeProviderFilter: 'all',
   composeListFilter: 'lead',
   composeRegionFilter: '',
   composeCountryFilter: '',
@@ -832,6 +833,7 @@ function applyContactFilters(query) {
     query = query.ilike('notes', '%Source: CAMHS%');
   } else if (sf === 'care_home') {
     query = query.ilike('notes', '%Source: Care Home%');
+    if(state.outreachCampaign!=='20261201-01-review') query=query.not('notes','ilike','%Provider audience: review%');
   } else if (sf === 'anp') {
     query = query.ilike('notes', '%Source: ANP%');
   } else if (sf === 'enp') {
@@ -965,6 +967,7 @@ async function logBatchSends(contactIds, templateId, batchId) {
 
 // Apply source filter to a Supabase query (same logic as database view)
 function applyComposeSourceFilter(q, source) {
+  if(source==='care_home') return q.ilike('notes','%Source: Care Home%').not('notes','ilike','%Provider audience: review%');
   if(source==='children_homes') return q.or('notes.ilike.%Ofsted Register%,notes.ilike.%Source: Children Homes%').not('notes','ilike','%Audience: Children public sector%');
   if (source === 'gp_surgery') {
     return q
@@ -1014,6 +1017,8 @@ function applyComposeSourceFilter(q, source) {
 function applyComposeSubFilter(q, sel) {
   const st = sel || state;
   const s = st.composeSourceFilter;
+  if(s==='care_home' && st.composeProviderFilter==='care_home_general') return q.not('notes','ilike','%Provider audience:%');
+  if(s==='care_home' && ['supported_living','complex_care_provider'].includes(st.composeProviderFilter)) return q.eq('department',st.composeProviderFilter);
   if ((s === 'ahp' || s === 'nhs_scotland') && st.composeSpecialtyFilter && st.composeSpecialtyFilter !== 'all') return q.eq('department', st.composeSpecialtyFilter);
   if (s === 'hcp') {
     if (st.composeAreaFilter && st.composeAreaFilter !== 'all') q = q.eq('department', st.composeAreaFilter);
@@ -1288,10 +1293,11 @@ function renderTemplates() {
 
 
 const COMPOSE_SRC_LABELS = { all:'ALL SOURCES \u26a0', gp_surgery:'GP Surgeries', children_homes:"Children's Homes", agency:'Agency Outreach', private_theatre:'Theatres', ahp:'NHS Jobs AHP', nhs_scotland:'NHS Scotland (AHP)', hse:'HSE (Ireland)', care_home:'Care Homes', bms:'BMS', sterile:'Sterile Services', nhs_staffbank:'NHS Staff Banks', camhs:'CAMHS', anp:'ANP', enp:'ENP', foi:'FOI – NHS Trusts', hcp:'Homecare Providers – Complex Care Clients' };
-function composeSourceLabel() { return COMPOSE_SRC_LABELS[state.composeSourceFilter] || state.composeSourceFilter || 'ALL SOURCES \u26a0'; }
+function composeSourceLabel() { if(state.composeSourceFilter==='care_home' && state.composeProviderFilter==='supported_living')return 'Supported living providers'; if(state.composeSourceFilter==='care_home' && state.composeProviderFilter==='complex_care_provider')return 'Complex-care providers'; return COMPOSE_SRC_LABELS[state.composeSourceFilter] || state.composeSourceFilter || 'ALL SOURCES \u26a0'; }
 function composeSenderFields() {
   const s = state.composeSourceFilter;
   let sub = (s === 'ahp' || s === 'nhs_scotland') && state.composeSpecialtyFilter && state.composeSpecialtyFilter !== 'all' ? state.composeSpecialtyFilter : null;
+  if(s==='care_home' && ['supported_living','complex_care_provider','care_home_general'].includes(state.composeProviderFilter)) sub=state.composeProviderFilter;
   if (s === 'hcp' && state.composeAreaFilter && state.composeAreaFilter !== 'all') sub = state.composeAreaFilter;
   return sub ? { source: s, subSource: sub } : { source: s };
 }
@@ -1328,7 +1334,7 @@ function canSendContactSource(profile, source) {
 function hcpTabVisible() { return canSendContactSource(state.userProfile, 'hcp'); }
 
 function canSelectDatabasePage() {
-  return state.outreachCampaign!=='20261201-05-public' && !isRecentImportView(state.dbStage) && canSendContactSource(state.userProfile, state.sourceFilter);
+  return !['20261201-05-public','20261201-01-review','20261201-01'].includes(state.outreachCampaign) && !isRecentImportView(state.dbStage) && canSendContactSource(state.userProfile, state.sourceFilter);
 }
 
 // Select every matching contact; retrieval pages are not campaign limits.
@@ -1366,6 +1372,7 @@ function contactSendError(template, count, options) {
   if(!Number.isSafeInteger(count)||count<1) return 'Choose at least one recipient.';
   if(!options?.source || options.source==='all' || !COMPOSE_SRC_LABELS[options.source]) return 'Choose one specific source before sending. All-source mailshots are disabled.';
   if(!canSendContactSource(state.userProfile,options.source)) return 'You do not have sending access to this database.';
+  if(options.source==='care_home' && !['supported_living','complex_care_provider','care_home_general'].includes(options.subSource)) return 'Choose supported living, complex-care providers or general care-home contacts before sending.';
   if(/^GP Surgery\b/i.test(template.name||'') && options.source!=='gp_surgery') return 'GP Surgery templates can only target GP Surgeries.';
   return null;
 }
@@ -1373,6 +1380,7 @@ async function reviewContactMailshot(template, ids, options, contacts) {
   const reviewUser=state.user?.id;
   const reviewSource=state.composeSourceFilter;
   const reviewTemplate=state.composeTemplateId;
+  const reviewProviderFilter=state.composeProviderFilter;
   const error=contactSendError(template,ids.length,options);
   if(error) return toast(error,'error');
   if(!contacts) {
@@ -1384,9 +1392,11 @@ async function reviewContactMailshot(template, ids, options, contacts) {
       contacts.push(...result.data);
     }
   }
-  if(state.user?.id!==reviewUser||state.composeSourceFilter!==reviewSource||state.composeTemplateId!==reviewTemplate||state.view!=='compose')return toast('Your selection changed. Review it again.','error');
+  if(state.user?.id!==reviewUser||state.composeSourceFilter!==reviewSource||state.composeTemplateId!==reviewTemplate||state.composeProviderFilter!==reviewProviderFilter||state.view!=='compose')return toast('Your selection changed. Review it again.','error');
+  const reviewProvider=options.source==='care_home' ? options.subSource : null;
   const seen=new Set();
   contacts=contacts.filter(c=>{
+    if(options.source==='care_home' && (String(c.notes||'').includes('Provider audience: review') || (reviewProvider==='care_home_general' ? String(c.notes||'').includes('Provider audience:') : reviewProvider && c.department!==reviewProvider)))return false;
     const email=String(c.email||'').trim().toLowerCase();
     if(!['lead','live'].includes(c.status)||!email.includes('@')||seen.has(email)||(options.source==='hcp'&&!hcpCampaignEligible(c)))return false;
     seen.add(email);return true;
@@ -1431,7 +1441,7 @@ function composeReviewLimit(selection = state) {
 
 function composeReviewKey(selection) {
   return JSON.stringify([selection.composeTemplateId, selection.composeSourceFilter,
-    selection.composeListFilter, selection.composeSpecialtyFilter, selection.composeAreaFilter,
+    selection.composeListFilter, selection.composeSpecialtyFilter, selection.composeAreaFilter, selection.composeProviderFilter,
     selection.composeHcpAudienceFilter, selection.composeHcpCommissioningFilter,
     selection.composeRegionFilter, selection.composeCountryFilter, selection.composeTownFilter,
     selection.composeUncontactedOnly, composeReviewLimit(selection)]);
@@ -1531,6 +1541,7 @@ function renderCompose() {
             ].filter(s => !s.k || canSendContactSource(state.userProfile,s.k)).map(s => `<option value="${s.k}" ${state.composeSourceFilter===s.k?'selected':''}>${s.l}</option>`).join('')}
           </select>
         </div>
+        ${state.composeSourceFilter==='care_home'?`<div class="field"><label for="compose-provider">Provider audience</label><select class="select" id="compose-provider">${[['all','Choose a provider audience'],['supported_living','Supported living providers'],['complex_care_provider','Complex-care providers'],['care_home_general','General care-home contacts']].map(([k,l])=>`<option value="${k}" ${(state.composeProviderFilter||'all')===k?'selected':''}>${l}</option>`).join('')}</select></div>`:''}
         ${state.composeSourceFilter === 'hcp' ? `
         <div class="field">
           <label>Team type</label>
@@ -3768,6 +3779,7 @@ function bindEvents() {
       if (action === 'send-compose') {
         state.composeSelectedIds = [...state.selected];
         state.composeSourceFilter = state.sourceFilter;
+        state.composeProviderFilter = state.outreachCampaign==='20261201-01-supported' ? 'supported_living' : state.outreachCampaign==='20261201-01-complex' ? 'complex_care_provider' : 'all';
         if(state.sourceFilter==='hcp') {
           state.composeAreaFilter=state.hcpAreaFilter;
           state.composeHcpAudienceFilter=state.hcpAudienceFilter;
@@ -3864,11 +3876,13 @@ function bindEvents() {
   if (composeTemplate) composeTemplate.onchange = (e) => { state.composeTemplateId = e.target.value; render(); };
   const composeList = $('#compose-list');
   const composeSource = $('#compose-source');
-  if (composeSource) composeSource.onchange = (e) => { state.composeSourceFilter = e.target.value; state.composeSpecialtyFilter = 'all'; state.composeAreaFilter = 'all'; state.composeHcpAudienceFilter='all'; state.composeHcpCommissioningFilter='all'; state.composeListFilter=state.composeSourceFilter==='hcp'?'eligible':'lead'; state.composePreviewCounts = null; render(); };
+  if (composeSource) composeSource.onchange = (e) => { state.composeSourceFilter = e.target.value; state.composeSelectedIds=[]; state.composeProviderFilter='all'; state.composeSpecialtyFilter = 'all'; state.composeAreaFilter = 'all'; state.composeHcpAudienceFilter='all'; state.composeHcpCommissioningFilter='all'; state.composeListFilter=state.composeSourceFilter==='hcp'?'eligible':'lead'; state.composePreviewCounts = null; render(); };
   for (const [id,key] of [['compose-hcp-audience','composeHcpAudienceFilter'],['compose-hcp-commissioning','composeHcpCommissioningFilter']]) {
     const el=document.getElementById(id);
     if(el) el.onchange=e=>{state[key]=e.target.value;if(key==='composeHcpAudienceFilter' && e.target.value.startsWith('cm_'))state.composeAreaFilter='case_management';state.composePreviewCounts=null;render();};
   }
+  const composeProvider=$('#compose-provider');
+  if(composeProvider)composeProvider.onchange=e=>{state.composeProviderFilter=e.target.value;state.composeSelectedIds=[];state.composePreviewCounts=null;render();};
   const composeArea = $('#compose-area');
   if (composeArea) composeArea.onchange = (e) => { state.composeAreaFilter = e.target.value;if(e.target.value==='case_management')state.composeHcpAudienceFilter='cm_all';else if(state.composeHcpAudienceFilter.startsWith('cm_'))state.composeHcpAudienceFilter='all'; state.composePreviewCounts = null; render(); };
   const composeSpecialty = $('#compose-specialty');
