@@ -1,0 +1,30 @@
+name: Live jobs checks
+on:
+  push:
+    paths:
+      - 'live-jobs.html'
+      - 'js/live-jobs.js'
+      - 'supabase/functions/vms-*/**'
+      - 'tests/live-jobs*'
+      - '.github/workflows/live-jobs.yml'
+  pull_request:
+    paths:
+      - 'live-jobs.html'
+      - 'js/live-jobs.js'
+      - 'supabase/functions/vms-*/**'
+      - 'tests/live-jobs*'
+      - '.github/workflows/live-jobs.yml'
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Behaviour checks
+        run: node tests/live-jobs.test.cjs
+      - uses: denoland/setup-deno@v2
+        with:
+          deno-version: v2.x
+      - name: Edge function type checks
+        run: deno check supabase/functions/vms-alerts/index.ts supabase/functions/vms-ingest/index.ts

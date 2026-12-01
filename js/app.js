@@ -1220,6 +1220,7 @@ function renderAppShell() {
     <nav class="tabs workspace-nav" aria-label="Main navigation">
       <span class="workspace-nav-label">WORKSPACE</span>
       ${[['dashboard','Dashboard'],['import','Find & import'],['database','Database'],['templates','Templates'],['compose','Compose outreach'],['responses','Responses'],...(candidateAccess()?[['candidates','Candidates']]:[]),['settings','Settings']].map(([k,l])=>`<button class="tab ${state.view===k?'active':''}" data-view="${k}" ${state.view===k?'aria-current="page"':''}>${l}</button>`).join('')}
+      <a class="tab" href="live-jobs.html" style="text-decoration:none">Live jobs</a>
       <div class="workspace-nav-note">Find leads.<br>Build relationships.<br>Track every conversation.</div>
     </nav>
     <div class="main workspace-main" id="main">

@@ -1,0 +1,217 @@
+[
+  [
+    "match geography and profession",
+    {
+      "title": "Band 6 Theatre Scrub",
+      "profession": "Nursing",
+      "status": "new",
+      "region": "North West",
+      "client": "UHNM",
+      "shift_date": "2099-01-01",
+      "rate": 35,
+      "rate_unit": "hour"
+    },
+    {
+      "professions": [
+        "Nursing"
+      ],
+      "regions": [
+        "North West"
+      ]
+    },
+    true
+  ],
+  [
+    "reject wrong geography",
+    {
+      "title": "Band 6 Theatre Scrub",
+      "profession": "Nursing",
+      "status": "new",
+      "region": "North West",
+      "client": "UHNM",
+      "shift_date": "2099-01-01",
+      "rate": 35,
+      "rate_unit": "hour"
+    },
+    {
+      "regions": [
+        "London"
+      ]
+    },
+    false
+  ],
+  [
+    "reject excluded word",
+    {
+      "title": "Band 6 Theatre Scrub",
+      "profession": "Nursing",
+      "status": "new",
+      "region": "North West",
+      "client": "UHNM",
+      "shift_date": "2099-01-01",
+      "rate": 35,
+      "rate_unit": "hour"
+    },
+    {
+      "exclude_keywords": [
+        "scrub"
+      ]
+    },
+    false
+  ],
+  [
+    "reject filled",
+    {
+      "title": "Band 6 Theatre Scrub",
+      "profession": "Nursing",
+      "status": "filled",
+      "region": "North West",
+      "client": "UHNM",
+      "shift_date": "2099-01-01",
+      "rate": 35,
+      "rate_unit": "hour"
+    },
+    {},
+    false
+  ],
+  [
+    "reject past shift",
+    {
+      "title": "Band 6 Theatre Scrub",
+      "profession": "Nursing",
+      "status": "new",
+      "region": "North West",
+      "client": "UHNM",
+      "shift_date": "2020-01-01",
+      "rate": 35,
+      "rate_unit": "hour"
+    },
+    {},
+    false
+  ],
+  [
+    "reject expired deadline",
+    {
+      "title": "Band 6 Theatre Scrub",
+      "profession": "Nursing",
+      "status": "new",
+      "region": "North West",
+      "client": "UHNM",
+      "shift_date": "2099-01-01",
+      "rate": 35,
+      "rate_unit": "hour",
+      "closes_at": "2020-01-01T00:00:00Z"
+    },
+    {},
+    false
+  ],
+  [
+    "accept minimum hourly rate",
+    {
+      "title": "Band 6 Theatre Scrub",
+      "profession": "Nursing",
+      "status": "new",
+      "region": "North West",
+      "client": "UHNM",
+      "shift_date": "2099-01-01",
+      "rate": 35,
+      "rate_unit": "hour"
+    },
+    {
+      "min_rate": 30
+    },
+    true
+  ],
+  [
+    "reject low rate",
+    {
+      "title": "Band 6 Theatre Scrub",
+      "profession": "Nursing",
+      "status": "new",
+      "region": "North West",
+      "client": "UHNM",
+      "shift_date": "2099-01-01",
+      "rate": 35,
+      "rate_unit": "hour"
+    },
+    {
+      "min_rate": 40
+    },
+    false
+  ],
+  [
+    "reject missing hourly rate",
+    {
+      "title": "Band 6 Theatre Scrub",
+      "profession": "Nursing",
+      "status": "new",
+      "region": "North West",
+      "client": "UHNM",
+      "shift_date": "2099-01-01",
+      "rate": null,
+      "rate_unit": "hour"
+    },
+    {
+      "min_rate": 30
+    },
+    false
+  ],
+  [
+    "reject day rate",
+    {
+      "title": "Band 6 Theatre Scrub",
+      "profession": "Nursing",
+      "status": "new",
+      "region": "North West",
+      "client": "UHNM",
+      "shift_date": "2099-01-01",
+      "rate": 300,
+      "rate_unit": "day"
+    },
+    {
+      "min_rate": 30
+    },
+    false
+  ],
+  [
+    "source rule applies",
+    {
+      "title": "Band 6 Theatre Scrub",
+      "profession": "Nursing",
+      "status": "new",
+      "region": "North West",
+      "client": "UHNM",
+      "shift_date": "2099-01-01",
+      "rate": 35,
+      "rate_unit": "hour"
+    },
+    {
+      "source_keys": [
+        "tempre"
+      ]
+    },
+    false
+  ],
+  [
+    "require all filled fields",
+    {
+      "title": "Band 6 Theatre Scrub",
+      "profession": "Nursing",
+      "status": "new",
+      "region": "North West",
+      "client": "UHNM",
+      "shift_date": "2099-01-01",
+      "rate": 35,
+      "rate_unit": "hour"
+    },
+    {
+      "keywords": [
+        "scrub"
+      ],
+      "clients": [
+        "Another Trust"
+      ]
+    },
+    false
+  ]
+]
