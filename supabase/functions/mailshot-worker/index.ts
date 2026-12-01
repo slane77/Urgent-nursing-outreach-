@@ -47,7 +47,7 @@ Deno.serve(async (req: Request) => {
           const recipient=result.results?.[0];
           if(recipient?.ok) {status='sent';detail='Accepted by Brevo';}
           else if(recipient?.error==='cancelled') {status='cancelled';detail='Cancelled before provider dispatch';}
-          else if(recipient?.error==='skipped'||recipient?.error==='no access'||response.status===403||response.status===404) {status='skipped';detail=recipient?.error||result.error;}
+          else if(recipient?.error?.startsWith('delivery blocked:')||recipient?.error==='skipped'||recipient?.error==='no access'||response.status===403||response.status===404) {status='skipped';detail=recipient?.error||result.error;}
           else if(recipient?.error?.startsWith('Brevo ')) {status='failed';detail=recipient.error;}
           else if(result.total===0) {status='skipped';detail='Recipient no longer exists';}
           else {detail=result.error||recipient?.error||detail;}

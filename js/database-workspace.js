@@ -7,7 +7,21 @@ const DB_SOURCES=[
  ['private_theatre','Theatres','Other databases'],['agency','Agency outreach','Other databases'],['foi','FOI · NHS trusts','Other databases']
 ];
 const DB_SPECIALTIES=[['all','All specialties'],['physiotherapy','Physiotherapy'],['occupational_therapy','Occupational therapy'],['radiography','Radiography'],['speech_language','Speech & language'],['dietetics','Dietetics'],['podiatry','Podiatry'],['orthoptics','Orthoptics'],['art_therapy','Arts therapies'],['paramedic','Paramedic'],['prosthetics','Prosthetics'],['pharmacy','Pharmacy'],['biomedical_science','Biomedical science'],['sterile_services','Sterile services'],['mental_health','Mental health'],['camhs','CAMHS'],['operating_theatres','Theatres'],['audiology','Audiology'],['gp_surgery','GP surgeries']];
-const DB_VIEW_KEYS=['sourceFilter','subTab','dbStage','search','regionFilter','countryFilter','ahpSpecialtyFilter','hcpAreaFilter','hcpAudienceFilter','hcpCommissioningFilter','hcpReadyOnly','dbOwnerFilter','dbBandFilter','recentImportPeriod','recentImportUncontactedOnly','sortKey','sortDir'];
+const DB_VIEW_KEYS=['sourceFilter','subTab','dbStage','search','regionFilter','countryFilter','ahpSpecialtyFilter','hcpAreaFilter','hcpAudienceFilter','hcpCommissioningFilter','hcpReadyOnly','dbOwnerFilter','dbBandFilter','recentImportPeriod','recentImportUncontactedOnly','sortKey','sortDir','outreachCampaign'];
+const OUTREACH_LISTS=[
+ {key:'20261201-01',source:'care_home',label:'1. Supported living & complex providers'},
+ {key:'20261201-02',source:'hcp',label:'2. Discharge & brokerage'},
+ {key:'20261201-03',source:'hcp',label:'3. Complex care commissioners'},
+ {key:'20261201-04',source:'hcp',label:'4. Case managers & claimant firms'},
+ {key:'20261201-05',source:'children_homes',label:"5. Children's homes"},
+ {key:'20261201-06',source:'agency',label:'6. Agency partnerships'}
+];
+async function openOutreachList(key){
+ const list=OUTREACH_LISTS.find(l=>l.key===key);
+ if(!list || !canSendContactSource(state.userProfile,list.source))return;
+ Object.assign(state,{sourceFilter:list.source,outreachCampaign:key,subTab:'eligible',dbStage:'all',ahpSpecialtyFilter:'all',hcpAreaFilter:'all',hcpAudienceFilter:'all',hcpCommissioningFilter:'all',hcpReadyOnly:list.source==='hcp',selected:new Set(),page:1,search:'',regionFilter:'',countryFilter:'',dbOwnerFilter:'all',dbBandFilter:'',dbDrawer:null});
+ await Promise.all([loadSourceStatusCounts(),loadContactsPage()]);render();
+}
 function dbPreferences(){try{return JSON.parse(localStorage.getItem('outreach-db:'+state.user.id)||'{}');}catch{return {};}}
 function saveDbPreferences(p){try{localStorage.setItem('outreach-db:'+state.user.id,JSON.stringify(p));return true;}catch{toast('Your browser could not save this view.','error');return false;}}
 function dbOptions(options,value){return options.map(([k,l])=>`<option value="${esc(k)}" ${String(value??'')===String(k)?'selected':''}>${esc(l)}</option>`).join('');}
@@ -28,6 +42,7 @@ async function loadDbDirectory(){
 function dbSavedFilters(){return Object.fromEntries(DB_VIEW_KEYS.map(k=>[k,state[k]]));}
 function dbAppliedFilters(){
  const result=[];
+ if(state.outreachCampaign)result.push(['outreachCampaign',OUTREACH_LISTS.find(l=>l.key===state.outreachCampaign)?.label||'Outreach list']);
  if(state.search)result.push(['search','Search: '+state.search]);
  if(state.regionFilter)result.push(['regionFilter','Area: '+state.regionFilter]);
  if(state.countryFilter)result.push(['countryFilter',state.countryFilter]);
@@ -44,13 +59,14 @@ function dbAppliedFilters(){
 function renderContactWorkspace(){
  const hcp=state.sourceFilter==='hcp',jobs=dbIsJobs(),intake=isRecentImportView(state.dbStage);
  const prefs=dbPreferences(),sources=DB_SOURCES.filter(s=>s[0]!=='hcp'||hcpTabVisible());
- const sourceLabel=sources.find(s=>s[0]===state.sourceFilter)?.[1]||'Contacts';
+ const sourceLabel=OUTREACH_LISTS.find(l=>l.key===state.outreachCampaign)?.label||sources.find(s=>s[0]===state.sourceFilter)?.[1]||'Contacts';
  const n=state.selected.size,total=state.totalRows,pages=Math.max(1,Math.ceil(total/state.pageSize)),canSelect=!intake&&!state.loadingPage&&!state.contactsError&&canSelectDatabasePage();
  
  const activeList=intake?'recent':state.subTab==='bounced'?'bounced':state.subTab==='unsubscribed'?'unsubscribed':state.subTab==='live'?'live':['cqc_hold','procurement_hold'].includes(state.hcpAudienceFilter)&&hcp?state.hcpAudienceFilter:state.dbStage!=='all'?state.dbStage:state.hcpReadyOnly?'ready':'all';
  const filters=dbAppliedFilters();
  const visibleRows=state.loadingPage||state.contactsError?[]:state.currentRows;
  return `<section class="db-workspace">
+  <nav class="db-worklists" aria-label="Outreach lists prepared 1 December 2026">${OUTREACH_LISTS.filter(l=>canSendContactSource(state.userProfile,l.source)).map(l=>`<button class="${state.outreachCampaign===l.key?'active':''}" data-outreach-list="${l.key}" ${state.outreachCampaign===l.key?'aria-current="page"':''}>${esc(l.label)}</button>`).join('')}</nav>
   <header class="db-heading"><div><span class="db-eyebrow">CONTACT WORKSPACE</span><h2>${esc(sourceLabel)}</h2><p>${hcp?'Build referral relationships and prepare relevant outreach.':jobs?'Turn recruitment activity into conversations with hiring teams.':'Find the right people and keep the next conversation moving.'}</p></div><button class="btn primary" id="add-contact-btn">+ Add contact</button></header>
   <div class="db-switchbar"><div class="db-field db-source-field"><label for="db-source-picker">Database</label><select id="db-source-picker" class="select">${[...new Set(sources.map(s=>s[2]))].map(g=>`<optgroup label="${esc(g)}">${dbOptions(sources.filter(s=>s[2]===g).map(s=>[s[0],s[1]+' · '+Number(state.sourceCounts[s[0]]||0).toLocaleString()]),state.sourceFilter)}</optgroup>`).join('')}</select></div><button class="btn" id="db-pin-source" aria-label="${prefs.pins?.includes(state.sourceFilter)?'Unpin':'Pin'} this database">${prefs.pins?.includes(state.sourceFilter)?'★ Pinned':'☆ Pin'}</button><div class="db-field"><label for="db-owner-filter">Contact owner</label><select class="select" id="db-owner-filter">${dbOptions(dbOwnerOptions(),state.dbOwnerFilter||'all')}</select></div><div class="db-field"><label for="db-saved-view">My saved views</label><select class="select" id="db-saved-view"><option value="">Choose a saved view</option>${(prefs.views||[]).map((v,i)=>`<option value="${i}">${esc(v.name)}</option>`).join('')}</select></div><button class="btn" id="db-save-view">Save view</button></div>
   ${prefs.pins?.length?`<div class="db-pins">${sources.filter(s=>prefs.pins.includes(s[0])).map(s=>`<button class="db-link" data-db-source="${s[0]}">${esc(s[1])}</button>`).join('')}</div>`:''}
@@ -116,6 +132,7 @@ async function dbWorkList(key){
 }
 function bindContactWorkspace(){
  if(state.view!=='database')return;
+ document.querySelectorAll('[data-outreach-list]').forEach(e=>e.onclick=()=>openOutreachList(e.dataset.outreachList));
  const on=(id,event,fn)=>{const e=document.getElementById(id);if(e)e[event]=fn;};
  on('db-retry-load','onclick',async()=>{await loadContactsPage();render();});
  on('db-source-picker','onchange',e=>changeDatabaseSource(e.target.value));
@@ -128,7 +145,7 @@ function bindContactWorkspace(){
  on('db-band-filter','onchange',async e=>{state.dbBandFilter=e.target.value.trim();await dbReload();});
  on('db-main-audience','onchange',async e=>{state.hcpAudienceFilter=e.target.value;state.hcpAreaFilter='all';state.hcpReadyOnly=false;await dbReload();});
  on('db-more-filters','onclick',()=>{state.dbMoreFilters=!state.dbMoreFilters;render();});
- on('db-clear-filters','onclick',async()=>{Object.assign(state,{search:'',regionFilter:'',countryFilter:'',dbOwnerFilter:'all',dbBandFilter:'',ahpSpecialtyFilter:'all',hcpAreaFilter:'all',hcpAudienceFilter:'all',hcpCommissioningFilter:'all',hcpReadyOnly:false});await dbWorkList('all');});
+ on('db-clear-filters','onclick',async()=>{Object.assign(state,{outreachCampaign:'',search:'',regionFilter:'',countryFilter:'',dbOwnerFilter:'all',dbBandFilter:'',ahpSpecialtyFilter:'all',hcpAreaFilter:'all',hcpAudienceFilter:'all',hcpCommissioningFilter:'all',hcpReadyOnly:false});await dbWorkList('all');});
  document.querySelectorAll('[data-db-clear]').forEach(e=>e.onclick=async()=>{const k=e.dataset.dbClear;state[k]=['dbOwnerFilter','ahpSpecialtyFilter','hcpAreaFilter','hcpAudienceFilter','hcpCommissioningFilter'].includes(k)?'all':'';await dbReload();});
  on('db-sort','onchange',async e=>{[state.sortKey,state.sortDir]=e.target.value.split(':');await dbReload();});
  on('db-pin-source','onclick',()=>{const p=dbPreferences();p.pins=(p.pins||[]).includes(state.sourceFilter)?p.pins.filter(x=>x!==state.sourceFilter):[...(p.pins||[]),state.sourceFilter];saveDbPreferences(p);render();});
@@ -157,3 +174,4 @@ function bindContactWorkspace(){
  const drawer=document.querySelector('.db-drawer');
  if(drawer)drawer.onkeydown=e=>{if(e.key==='Escape'){document.getElementById('db-close-contact').click();return;}if(e.key==='Tab'){const items=[...drawer.querySelectorAll('button,a[href],input,select,textarea,summary')].filter(x=>!x.disabled&&x.getClientRects().length);const first=items[0],last=items[items.length-1];if(e.shiftKey&&document.activeElement===first){last.focus();e.preventDefault();}else if(!e.shiftKey&&document.activeElement===last){first.focus();e.preventDefault();}}};
 }
+

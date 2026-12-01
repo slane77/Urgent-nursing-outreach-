@@ -377,6 +377,7 @@ const MODAL_SOURCE_OPTIONS = [
 // Read the source key out of the notes field by scanning for any known tag.
 function extractSource(notes) {
   if (!notes) return 'gp_surgery';
+  if(notes.includes('Source: Children Homes')) return 'children_homes';
   for (const [key, tag] of Object.entries(MODAL_SOURCE_TAGS)) {
     if (tag && notes.includes(tag)) return key;
   }
@@ -731,7 +732,7 @@ async function openDatabaseView(stage = 'all', source = 'all') {
   Object.assign(state, {
     view: 'database', subTab: isRecentImportView(stage) ? 'all' : stage === 'live' ? 'live' : source === 'hcp' && stage === 'all' ? 'eligible' : 'lead',
     dbStage: stage === 'live' ? 'all' : stage, sourceFilter: source,
-    search: '', regionFilter: '', countryFilter: '', dbOwnerFilter:'all', dbBandFilter:'', hcpAudienceFilter:'all', hcpAreaFilter:'all', hcpCommissioningFilter:'all', hcpReadyOnly:false, ahpSpecialtyFilter: 'all',
+    search: '', regionFilter: '', countryFilter: '', outreachCampaign:'', dbOwnerFilter:'all', dbBandFilter:'', hcpAudienceFilter:'all', hcpAreaFilter:'all', hcpCommissioningFilter:'all', hcpReadyOnly:false, ahpSpecialtyFilter: 'all',
     page: 1, selected: new Set()
   });
   if(isRecentImportView(stage)) {state.recentImportPeriod=stage==='added_today'?'today':'7';state.recentImportUncontactedOnly=false;}
@@ -747,7 +748,7 @@ async function changeDatabaseSource(source) {
   const keepIntake=isRecentImportView(state.dbStage);
   Object.assign(state,{sourceFilter:source,subTab:keepIntake?'all':source==='hcp'?'eligible':'lead',
     dbStage:keepIntake?state.dbStage:'all',ahpSpecialtyFilter:'all',hcpAreaFilter:'all',hcpAudienceFilter:'all',hcpCommissioningFilter:'all',selected:new Set(),
-    page:1,search:'',regionFilter:'',countryFilter:'',dbBandFilter:'',hcpReadyOnly:source==='hcp',dbDrawer:null});
+    page:1,search:'',regionFilter:'',countryFilter:'',dbBandFilter:'',outreachCampaign:'',hcpReadyOnly:source==='hcp',dbDrawer:null});
   await Promise.all([loadSourceStatusCounts(),loadContactsPage()]);render();
 }
 
@@ -763,8 +764,8 @@ function applyContactFilters(query) {
     query=query.gte('created_at',bounds.start).lt('created_at',bounds.end);
     if(state.recentImportUncontactedOnly) query=query.eq('status','lead').eq('stage','new').is('last_emailed_at',null);
   } else {
-    query=state.sourceFilter==='hcp' && state.subTab==='eligible' ? query.in('status',['lead','live']) : query.eq('status',state.subTab);
-    if(state.subTab==='lead' || (state.sourceFilter==='hcp' && state.subTab==='eligible')) {
+    query=(state.sourceFilter==='hcp' || state.outreachCampaign) && state.subTab==='eligible' ? query.in('status',['lead','live']) : query.eq('status',state.subTab);
+    if(state.subTab==='lead' || ((state.sourceFilter==='hcp' || state.outreachCampaign) && state.subTab==='eligible')) {
       const today2=new Date().toISOString().split('T')[0];
       if(state.dbStage==='followup') query=query.lte('follow_up_date',today2).not('follow_up_date','is',null);
       else if(state.dbStage==='new') query=query.eq('stage','new').is('last_emailed_at',null);
@@ -776,10 +777,10 @@ function applyContactFilters(query) {
   // ── Source filter ──────────────────────────────────────────────────────────
   const sf = state.sourceFilter;
   if (sf === 'children_homes') {
-    query = query.ilike('notes', '%Ofsted Register%');
+    query = query.or('notes.ilike.%Ofsted Register%,notes.ilike.%Source: Children Homes%');
   } else if (sf === 'gp_surgery') {
     query = query
-      .not('notes', 'ilike', '%Ofsted Register%')
+      .not('notes', 'ilike', '%Ofsted Register%').not('notes','ilike','%Source: Children Homes%')
       .not('notes', 'ilike', '%Source: Agency%')
       .not('notes', 'ilike', '%Source: Pharmacy%')
       .not('notes', 'ilike', '%Source: BMS%')
@@ -838,6 +839,7 @@ function applyContactFilters(query) {
   // sf === 'all' — no filter applied
   // ──────────────────────────────────────────────────────────────────────────
 
+  if(state.outreachCampaign) query=query.ilike('notes','%Outreach list: '+state.outreachCampaign+'%');
   if(state.dbOwnerFilter==='mine') query=query.eq('owner_user_id',state.user.id);
   else if(state.dbOwnerFilter==='unassigned') query=query.is('owner_user_id',null);
   else if(state.dbOwnerFilter && state.dbOwnerFilter!=='all') query=query.eq('owner_user_id',state.dbOwnerFilter);
@@ -960,9 +962,10 @@ async function logBatchSends(contactIds, templateId, batchId) {
 
 // Apply source filter to a Supabase query (same logic as database view)
 function applyComposeSourceFilter(q, source) {
+  if(source==='children_homes') return q.or('notes.ilike.%Ofsted Register%,notes.ilike.%Source: Children Homes%');
   if (source === 'gp_surgery') {
     return q
-      .not('notes', 'ilike', '%Ofsted Register%')
+      .not('notes', 'ilike', '%Ofsted Register%').not('notes','ilike','%Source: Children Homes%')
       .not('notes', 'ilike', '%Source: Agency%')
       .not('notes', 'ilike', '%Source: Pharmacy%')
       .not('notes', 'ilike', '%Source: BMS%')
@@ -1328,7 +1331,7 @@ function canSelectDatabasePage() {
 // Select every matching contact; retrieval pages are not campaign limits.
 async function selectAllMatchingContacts() {
   if(!canSelectDatabasePage()||state.loadingPage||state.selectingAll)return;
-  const fingerprint=()=>JSON.stringify([state.user?.id,state.view,state.sourceFilter,state.subTab,state.dbStage,state.search,state.regionFilter,state.countryFilter,state.ahpSpecialtyFilter,state.hcpAreaFilter,state.hcpAudienceFilter,state.hcpCommissioningFilter,state.hcpReadyOnly,state.dbOwnerFilter,state.dbBandFilter]);
+  const fingerprint=()=>JSON.stringify([state.user?.id,state.view,state.sourceFilter,state.subTab,state.dbStage,state.search,state.regionFilter,state.countryFilter,state.ahpSpecialtyFilter,state.hcpAreaFilter,state.hcpAudienceFilter,state.hcpCommissioningFilter,state.hcpReadyOnly,state.dbOwnerFilter,state.dbBandFilter,state.outreachCampaign]);
   const requested=fingerprint(), ids=new Set();
   state.selectingAll=true;
   try {
@@ -2744,7 +2747,8 @@ function renderDashboard() {
 async function loadResponsesData() {
   state.responsesLoading = true; render();
   try {
-    const [evRes, replRes, unsubRes] = await Promise.all([
+    const bounceSince = new Date(Date.now()-30*86400000).toISOString();
+    const [evRes, replRes, unsubRes, bounceRes] = await Promise.all([
       sb.from('email_events')
         .select('id, event_type, email, occurred_at, link_url, event_data, contacts(first_name, last_name, org)')
         .order('occurred_at', { ascending: false }).limit(200),
@@ -2755,14 +2759,16 @@ async function loadResponsesData() {
         .select('id, first_name, last_name, org, email, notes, status')
         .eq('status', 'unsubscribed')
         .order('updated_at', { ascending: false }).limit(100),
+      sb.from('email_events').select('id,event_type,email,occurred_at,event_data,contacts(first_name,last_name,org)',{count:'exact'}).in('event_type',['hard_bounce','soft_bounce']).gte('occurred_at',bounceSince).order('occurred_at',{ascending:false}).limit(1000),
     ]);
+    for (const result of [evRes,replRes,unsubRes,bounceRes]) if(result.error) throw new Error(result.error.message || 'Could not load email reports');
     const events  = evRes.data   || [];
     const replies = replRes.data || [];
     const unsubs  = unsubRes.data || [];
     const unread  = replies.filter(function(r) { return !r.read; }).length;
-    const bounceEvents = events.filter(function(e) { return e.event_type === 'hard_bounce' || e.event_type === 'soft_bounce'; });
+    const bounceEvents = bounceRes.data || [];
     state.responsesData = {
-      events, replies, unsubs,
+      events, replies, unsubs, bounceEvents, bounceSince, bounceCount:bounceRes.count,
       stats: {
         total_opens: events.filter(function(e) { return e.event_type === 'opened'; }).length,
         total_clicks: events.filter(function(e) { return e.event_type === 'clicked'; }).length,
@@ -2860,20 +2866,20 @@ function renderResponses() {
   var EVENT_ICON  = { opened:'&#x1F441;', clicked:'&#x1F5B1;', delivered:'&#x2713;', hard_bounce:'&#x26A0;', soft_bounce:'&#x26A0;', unsubscribed:'&#x1F6AB;', complaint:'&#x26A0;' };
   var EVENT_CLASS = { opened:'event-open', clicked:'event-click', hard_bounce:'event-bounce', soft_bounce:'event-bounce', unsubscribed:'event-bounce', complaint:'event-bounce' };
 
-  var bounceEvents = events.filter(function(e) { return e.event_type === 'hard_bounce' || e.event_type === 'soft_bounce'; });
+  var bounceEvents = d.bounceEvents || [];
 
   // ── Stat cards ────────────────────────────────────────────────────────────
   var stats = '<div class="dash-stats" style="margin-bottom:16px;">'
     + '<div class="dash-stat"><div class="dash-stat-val">' + (s.unread_replies || 0) + '</div><div class="dash-stat-lbl">UNREAD REPLIES<br><span style="font-size:10px;font-weight:400;">' + replies.length + ' total</span></div></div>'
     + '<div class="dash-stat"><div class="dash-stat-val">' + (s.total_opens || 0) + '</div><div class="dash-stat-lbl">EMAIL OPENS<br><span style="font-size:10px;font-weight:400;">Via Brevo</span></div></div>'
     + '<div class="dash-stat"><div class="dash-stat-val">' + (s.total_clicks || 0) + '</div><div class="dash-stat-lbl">LINK CLICKS<br><span style="font-size:10px;font-weight:400;">' + (s.total_unsubscribed || 0) + ' unsubscribed</span></div></div>'
-    + '<div class="dash-stat' + (bounceEvents.length > 0 ? ' dash-stat-alert' : '') + '"><div class="dash-stat-val">' + bounceEvents.length + '</div><div class="dash-stat-lbl">BOUNCES<br><span style="font-size:10px;font-weight:400;">' + (bounceEvents.length === 0 ? 'All good' : bounceEvents.filter(function(e){return e.event_type==='hard_bounce';}).length + ' hard, ' + bounceEvents.filter(function(e){return e.event_type==='soft_bounce';}).length + ' soft') + '</span></div></div>'
+    + '<div class="dash-stat' + (bounceEvents.length > 0 ? ' dash-stat-alert' : '') + '"><div class="dash-stat-val">' + (d.bounceCount ?? bounceEvents.length) + '</div><div class="dash-stat-lbl">BOUNCES IN 30 DAYS<br><span style="font-size:10px;font-weight:400;">' + (bounceEvents.length === 0 ? 'None recorded in this period' : bounceEvents.filter(function(e){return e.event_type==='hard_bounce';}).length + ' hard, ' + bounceEvents.filter(function(e){return e.event_type==='soft_bounce';}).length + ' soft in displayed records') + '</span></div></div>'
     + '</div>';
 
   // ── Bounce panel ─────────────────────────────────────────────────────────
   var bounceHtml = '<div class="responses-panel" style="margin-bottom:16px;grid-column:1/-1;">'
-    + '<div class="responses-panel-header"><h3>&#x26A0; Bounced Emails (' + bounceEvents.length + ')</h3>'
-    + (bounceEvents.length === 0 ? '<span class="muted" style="font-size:11px;">None yet — bounces will appear here automatically once Brevo webhook is active</span>' : '<span class="muted" style="font-size:11px;">Hard bounce = invalid address. Soft bounce = temporary failure.</span>')
+    + '<div class="responses-panel-header"><h3>&#x26A0; Bounced Emails - last 30 days (' + (d.bounceCount ?? bounceEvents.length) + ')</h3>'
+    + (bounceEvents.length === 0 ? '<span class="muted" style="font-size:11px;">No failures recorded in this period; this does not guarantee delivery.</span>' : '<span class="muted" style="font-size:11px;">Latest 1,000 failures. Hard: suppressed. Soft: review the reason; do not assume the address is invalid.</span>')
     + '</div>';
   if (bounceEvents.length > 0) {
     var bounceRows = bounceEvents.map(function(ev) {
@@ -2897,10 +2903,7 @@ function renderResponses() {
       + '<th>Contact</th><th>Organisation</th><th>Email</th><th>Type</th><th>Reason</th><th>Date</th>'
       + '</tr></thead><tbody>' + bounceRows + '</tbody></table></div>';
   } else {
-    bounceHtml += '<p class="muted" style="font-size:12px;padding:8px 0;">Set up the Brevo webhook to start tracking bounces automatically:<br>'
-      + 'Brevo &#x2192; Transactional &#x2192; Settings &#x2192; Webhooks &#x2192; Add URL:<br>'
-      + '<code style="font-size:10px;background:var(--grey-100);padding:2px 6px;border-radius:3px;">https://udttpnaenmyxviuiwxqw.supabase.co/functions/v1/brevo-webhook</code><br>'
-      + 'Tick: Delivered, Opened, Clicked, Soft bounce, Hard bounce, Unsubscribed</p>';
+    bounceHtml += '<p class="muted">No failures recorded in this period. This does not guarantee delivery.</p>';
   }
   bounceHtml += '</div>';
 

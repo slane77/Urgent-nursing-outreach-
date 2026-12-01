@@ -3,7 +3,7 @@ const assert=require('node:assert/strict');
 const fs=require('node:fs');
 const vm=require('node:vm');
 const path=require('node:path');
-const app=fs.readFileSync(path.join(__dirname,'../js/app.js'),'utf8');
+const app=fs.readFileSync(path.join(__dirname,'../js/app.js'),'utf8').replace(/\r\n/g,'\n');
 function section(start,end){const i=app.indexOf(start);assert.ok(i>=0,start);const j=app.indexOf(end,i);assert.ok(j>i,end);return app.slice(i,j);}
 const helpers=section('const HCP_AREAS =','const MODAL_SOURCE_OPTIONS =');
 const priority="HCP - Priority children's complex care";
@@ -16,7 +16,7 @@ function fixtures(){return [
  {id:'unreviewed',email:'raw@example.invalid',status:'lead',group_name:'',care_group:'Bromley'},
  {id:'unsubscribed',email:'unsub@example.invalid',status:'unsubscribed',group_name:priority,care_group:'Bromley'},
  {id:'bounced',email:'bounce@example.invalid',status:'bounced',group_name:priority,care_group:'Bromley'},
-].map(r=>({...r,notes:'Source: HCP Complex Care',department:'icb',stage:'new',updated_at:'2026-11-02',org:r.id}));}
+].map(r=>({...r,hcp_outreach_status:r.id==='unreviewed'?'needs_review':'ready',notes:'Source: HCP Complex Care',department:'icb',stage:'new',updated_at:'2026-11-02',org:r.id}));}
 function harness(){
  const rows=fixtures();const queries=[];
  const state={subTab:'eligible',dbStage:'all',sourceFilter:'hcp',page:1,pageSize:50,sortKey:'org',sortDir:'asc',selected:new Set(),hcpAreaFilter:'all',hcpAudienceFilter:'priority',hcpCommissioningFilter:'all',composeSourceFilter:'hcp',composeListFilter:'eligible',composeAreaFilter:'all',composeHcpAudienceFilter:'priority',composeHcpCommissioningFilter:'all',composeBatchSize:250,composeUncontactedOnly:false,templates:[],counts:{lead:5,live:2},regions:[],countries:[]};
@@ -47,9 +47,9 @@ test('database, preview, batch and complete export agree on recipients',async()=
 test('reviewed expansion is deliberate and still excludes unreviewed and suppressed contacts',async()=>{
  const {ctx,state}=harness();state.hcpAudienceFilter='reviewed';await ctx.loadContactsPage();assert.deepEqual(Array.from(state.currentRows,r=>r.id).sort(),['development','lead','live','other-area']);
 });
-test('switching to HCP defaults to priority contacts across Leads and Live',async()=>{
- const {ctx,state}=harness();state.subTab='lead';state.sourceFilter='gp_surgery';await ctx.changeDatabaseSource('hcp');assert.equal(state.subTab,'eligible');assert.equal(state.hcpAudienceFilter,'priority');assert.equal(state.currentRows.length,3);
- await ctx.openDatabaseView('all','hcp');assert.equal(state.subTab,'eligible');assert.equal(state.currentRows.length,3);
+test('switching to HCP shows ready leads and live contacts; overview keeps unreviewed records visible',async()=>{
+ const {ctx,state}=harness();state.subTab='lead';state.sourceFilter='gp_surgery';await ctx.changeDatabaseSource('hcp');assert.equal(state.subTab,'eligible');assert.equal(state.hcpAudienceFilter,'all');assert.equal(state.currentRows.length,4);
+ await ctx.openDatabaseView('all','hcp');assert.equal(state.subTab,'eligible');assert.equal(state.currentRows.length,5);
 });
 test('explicit Leads-only selection remains supported',async()=>{
  const {ctx,state}=harness();state.subTab='lead';state.composeListFilter='lead';await ctx.loadContactsPage();assert.deepEqual(Array.from(state.currentRows,r=>r.id),['lead']);assert.equal((await ctx.previewComposeCounts()).matching,1);
@@ -81,5 +81,5 @@ test('MH home-discharge audience includes specialist and warm introduction route
  assert.deepEqual(Array.from(state.currentRows,r=>r.id),['mh-warm'],'Warm contact keeps its existing primary classification');
  state.hcpAudienceFilter='mh_cyp';await ctx.loadContactsPage();
  assert.deepEqual(Array.from(state.currentRows,r=>r.id),['mh-child']);
- assert.match(ctx.renderCompose(),/No residential placement or accommodation offer/);
+ assert.match(ctx.renderCompose(),/Relevant outreach routes are not confirmation of provider approval or live demand/);
 });

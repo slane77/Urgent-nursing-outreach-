@@ -27,10 +27,11 @@ export function matchesContactSource(contact, source, subSource) {
   const notes=String(contact.notes || '').toLowerCase();
   // Legacy GP records predate source tags. Any other tagged source is excluded.
   if(source==='gp_surgery') {
-    if(notes.includes('ofsted register')) return false;
+    if(notes.includes('ofsted register') || notes.includes('source: children homes')) return false;
     const tags=[...notes.matchAll(/source:\s*([^|;\n\r]+)/g)].map(m=>m[1].trim());
     return tags.every(t=>t.startsWith('gp surgery'));
   }
+  if(source==='children_homes') return (notes.includes('ofsted register') || notes.includes('source: children homes')) && (!subSource || subSource==='all' || String(contact.department || '')===subSource);
   const tag=SOURCE_TAGS[source];
   if(!tag || !notes.includes(tag.toLowerCase())) return false;
   return !subSource || subSource==='all' || String(contact.department || '')===subSource;

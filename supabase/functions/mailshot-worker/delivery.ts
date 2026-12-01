@@ -1,3 +1,4 @@
+import { deliveryBlockReason } from './delivery-health.mjs';
 import { mayDispatch, matchesContactSource, hasContactSourceAccess } from './safety.mjs';
 import { hasComplexCareLink, createComplexCareLink } from './complex-care-link.mjs';
 // send-mailshot v27 — FOI campaigns (source 'foi') send from the dedicated FOI
@@ -285,6 +286,8 @@ export async function deliverRecipient(req: Request, user: {id: string; email?: 
 
         try {
           if(!await mayDispatch(admin,body,cand.id)) {results.push({candidateId:cand.id,ok:false,error:'cancelled'});continue;}
+          const blocked = await deliveryBlockReason(admin,cand.email);
+          if(blocked) {results.push({candidateId:cand.id,ok:false,error:'delivery blocked: '+blocked});continue;}
           const brevoRes = await fetch("https://api.brevo.com/v3/smtp/email", {
             method: "POST",
             signal: AbortSignal.timeout(15000),
@@ -438,6 +441,8 @@ export async function deliverRecipient(req: Request, user: {id: string; email?: 
 
       try {
         if(!await mayDispatch(admin,body,contact.id)) {results.push({contactId:contact.id,ok:false,error:'cancelled'});continue;}
+        const blocked = await deliveryBlockReason(admin,contact.email);
+        if(blocked) {results.push({contactId:contact.id,ok:false,error:'delivery blocked: '+blocked});continue;}
         const brevoRes = await fetch("https://api.brevo.com/v3/smtp/email", {
           method: "POST",
           signal: AbortSignal.timeout(15000),

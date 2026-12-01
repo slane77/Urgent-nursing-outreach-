@@ -125,7 +125,7 @@ function deliveryHarness(candidate, providerStatus=201, template={subject:'Hi {{
   const admin={from(table){return {
     select(){return this;},eq(){return this;},
     single:async()=>({data:table==='outreach_mailshots'?{cancelled:false}:{sender_email:'sender@example.invalid',sender_name:'Test',role:'user',candidate_sectors:['test','nursing_urgent']}}),
-    in:async()=>({data:table==='candidates'?[candidate]:[]}),
+    in(){return table==='candidates'?Promise.resolve({data:[candidate]}):this;},gte(){return this;},order(){return this;},limit:async()=>({data:[]}),
     maybeSingle:async()=>({data:table==='outreach_mailshot_items'?{status:'processing'}:profile}),
     insert:async rows=>{if(table==='complex_care_invitations')invitations.push(rows);else logs.push(...rows);return {};},
     update(){return this;}
@@ -134,31 +134,32 @@ function deliveryHarness(candidate, providerStatus=201, template={subject:'Hi {{
   const helper=fs.readFileSync(path.join(root,'supabase/functions/mailshot-worker/complex-care-link.mjs'),'utf8').replaceAll('export ','');
   const ctx=vm.createContext({crypto,TextEncoder,createClient:()=>admin,Deno:{env:{get:()=> 'synthetic'}},Request,Response,AbortSignal,console,setTimeout:fn=>fn(),fetch:async(url,options)=>{calls++;messages.push(JSON.parse(options.body));return new Response('{}',{status:providerStatus});}});
   const guards=fs.readFileSync(path.join(root,'supabase/functions/mailshot-worker/safety.mjs'),'utf8').replaceAll('export ','');
-  vm.runInContext(guards+helper+stripTypeScriptTypes(source),ctx);
+  const health=fs.readFileSync(path.join(root,'supabase/functions/mailshot-worker/delivery-health.mjs'),'utf8').replaceAll('export ','');
+  vm.runInContext(guards+helper+health+stripTypeScriptTypes(source),ctx);
   return {run:()=>ctx.deliverRecipient(new Request('https://example.invalid',{method:'POST',body:JSON.stringify({batchId:'queue_11111111-1111-4111-8111-111111111111',audience:'candidates',candidateIds:['candidate'],templateId:'template'})}),{id:'user',email:'sender@example.invalid'},template),calls:()=>calls,logs,invitations,messages};
 }
 
 test('queued delivery rechecks unsubscribe and candidate sector before contacting provider',async()=>{
-  for(const candidate of [{id:'candidate',sector:'test',unsubscribed:true,email:'test@example.invalid'},{id:'candidate',sector:'other',email:'test@example.invalid'},{id:'candidate',sector:'test',status:'do_not_use',email:'test@example.invalid'}]) {
+  for(const candidate of [{id:'candidate',sector:'test',unsubscribed:true,email:'test@outreach-fixture.co.uk'},{id:'candidate',sector:'other',email:'test@outreach-fixture.co.uk'},{id:'candidate',sector:'test',status:'do_not_use',email:'test@outreach-fixture.co.uk'}]) {
     const h=deliveryHarness(candidate);const r=await (await h.run()).json();
     assert.equal(h.calls(),0);assert.equal(r.sent,0);
   }
 });
 test('queued delivery records successful acceptance and does not call provider rejection a bounce',async()=>{
-  const candidate={id:'candidate',sector:'test',email:'test@example.invalid'};
+  const candidate={id:'candidate',sector:'test',email:'test@outreach-fixture.co.uk'};
   const ok=deliveryHarness(candidate);assert.equal((await (await ok.run()).json()).sent,1);assert.equal(ok.logs[0].status,'sent');
   const rejected=deliveryHarness(candidate,429);assert.equal((await (await rejected.run()).json()).sent,0);assert.equal(rejected.logs.length,0);
 });
 
 test('campaign worker renders unique questionnaire link into text and HTML without logging the token',async()=>{
- const h=deliveryHarness({id:'candidate',sector:'nursing_urgent',email:'test@example.invalid'},201,{subject:'Complex care',body:'Hi {{FirstName}}, [[your link: {{ComplexCareLink}}]]'});
+ const h=deliveryHarness({id:'candidate',sector:'nursing_urgent',email:'test@outreach-fixture.co.uk'},201,{subject:'Complex care',body:'Hi {{FirstName}}, [[your link: {{ComplexCareLink}}]]'});
  const result=await (await h.run()).json();assert.equal(result.sent,1);assert.equal(h.invitations.length,1);
  const body=h.messages[0].textContent;assert.match(body,/https:\/\/urgent-nursing-outreach\.vercel\.app\/complex-care-interest\.html#invite=[a-f0-9]{64}/);
  assert.equal(body.includes('{{ComplexCareLink}}'),false);assert.match(h.messages[0].htmlContent,/<a href=/);
  const token=body.match(/invite=([a-f0-9]{64})/)[1];assert.equal(JSON.stringify(result).includes(token),false);assert.equal(JSON.stringify(h.logs).includes(token),false);
 });
 test('campaign does not send to a declined nurse or put a personal link in a subject',async()=>{
- const c={id:'candidate',sector:'nursing_urgent',email:'test@example.invalid'};
+ const c={id:'candidate',sector:'nursing_urgent',email:'test@outreach-fixture.co.uk'};
  const declined=deliveryHarness(c,201,{subject:'Hi',body:'{{ComplexCareLink}}'},{interest:'not_interested',contact_preference:'none'});
  assert.equal((await (await declined.run()).json()).sent,0);assert.equal(declined.calls(),0);assert.equal(declined.invitations.length,0);
  const subject=deliveryHarness(c,201,{subject:'{{ComplexCareLink}}',body:'Hi'});assert.equal((await subject.run()).status,400);assert.equal(subject.calls(),0);
