@@ -778,6 +778,9 @@ function applyContactFilters(query) {
   const sf = state.sourceFilter;
   if (sf === 'children_homes') {
     query = query.or('notes.ilike.%Ofsted Register%,notes.ilike.%Source: Children Homes%');
+    query = state.outreachCampaign==='20261201-05-public'
+      ? query.ilike('notes','%Audience: Children public sector%')
+      : query.not('notes','ilike','%Audience: Children public sector%');
   } else if (sf === 'gp_surgery') {
     query = query
       .not('notes', 'ilike', '%Ofsted Register%').not('notes','ilike','%Source: Children Homes%')
@@ -962,7 +965,7 @@ async function logBatchSends(contactIds, templateId, batchId) {
 
 // Apply source filter to a Supabase query (same logic as database view)
 function applyComposeSourceFilter(q, source) {
-  if(source==='children_homes') return q.or('notes.ilike.%Ofsted Register%,notes.ilike.%Source: Children Homes%');
+  if(source==='children_homes') return q.or('notes.ilike.%Ofsted Register%,notes.ilike.%Source: Children Homes%').not('notes','ilike','%Audience: Children public sector%');
   if (source === 'gp_surgery') {
     return q
       .not('notes', 'ilike', '%Ofsted Register%').not('notes','ilike','%Source: Children Homes%')
@@ -1325,7 +1328,7 @@ function canSendContactSource(profile, source) {
 function hcpTabVisible() { return canSendContactSource(state.userProfile, 'hcp'); }
 
 function canSelectDatabasePage() {
-  return !isRecentImportView(state.dbStage) && canSendContactSource(state.userProfile, state.sourceFilter);
+  return state.outreachCampaign!=='20261201-05-public' && !isRecentImportView(state.dbStage) && canSendContactSource(state.userProfile, state.sourceFilter);
 }
 
 // Select every matching contact; retrieval pages are not campaign limits.

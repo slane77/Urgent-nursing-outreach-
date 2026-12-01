@@ -23,6 +23,13 @@ export function campaignSafetyError(job, total) {
   return null;
 }
 
+export function isChildrenPublicSector(contact) {
+  const details=[contact.org,contact.department,contact.job_title].filter(Boolean).join(' ');
+  return /\b(council|icb|nhs|integrated care board|local authority)\b/i.test(details)
+    || /@(?:[^@]+\.)?(?:gov\.uk|nhs\.net|nhs\.uk|nhs\.scot|hscni\.net)$/i.test(String(contact.email || '').trim())
+    || String(contact.notes || '').toLowerCase().includes('audience: children public sector');
+}
+
 export function matchesContactSource(contact, source, subSource) {
   const notes=String(contact.notes || '').toLowerCase();
   // Legacy GP records predate source tags. Any other tagged source is excluded.
@@ -31,7 +38,7 @@ export function matchesContactSource(contact, source, subSource) {
     const tags=[...notes.matchAll(/source:\s*([^|;\n\r]+)/g)].map(m=>m[1].trim());
     return tags.every(t=>t.startsWith('gp surgery'));
   }
-  if(source==='children_homes') return (notes.includes('ofsted register') || notes.includes('source: children homes')) && (!subSource || subSource==='all' || String(contact.department || '')===subSource);
+  if(source==='children_homes') return !isChildrenPublicSector(contact) && (notes.includes('ofsted register') || notes.includes('source: children homes')) && (!subSource || subSource==='all' || String(contact.department || '')===subSource);
   const tag=SOURCE_TAGS[source];
   if(!tag || !notes.includes(tag.toLowerCase())) return false;
   return !subSource || subSource==='all' || String(contact.department || '')===subSource;
