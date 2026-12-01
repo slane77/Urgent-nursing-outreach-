@@ -266,7 +266,7 @@ Deno.serve(async (req) => {
     for(const c of consultants){
       const claim=await sb.rpc("vms_claim_alerts",{p_consultant:c.id,p_mode:mode});
       if(claim.error)throw claim.error;
-      const batch=claim.data??[];if(!batch.length)continue;
+      const batch: Array<{id:string;job_id:string;matched_on:string|null}>=claim.data??[];if(!batch.length)continue;
       const result=await sb.from("vms_jobs").select(JOB_COLS).in("id",batch.map(p=>p.job_id));
       if(result.error)throw result.error;
       const byId=Object.fromEntries((result.data??[]).map(j=>[j.id,j]));
