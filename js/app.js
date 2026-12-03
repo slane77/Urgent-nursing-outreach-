@@ -1068,6 +1068,12 @@ async function previewComposeCounts() {
 const CC_INTEREST = { now:'Interested now', later:'Interested later', discuss:'Wants a conversation', not_interested:'Not interested' };
 const CC_SKILL = { tracheostomy:'Tracheostomy', invasive_ventilation:'Invasive vent', noninvasive_ventilation:'Non-invasive vent', suction:'Suction', peg:'PEG', neurological:'Neuro', seizures:'Seizures', home_care:'Home care' };
 
+const COMPLEX_CARE_INBOX_USER_ID = 'c6191bec-aefb-4fe7-b194-edc8ae4c5f40';
+
+function canSeeComplexCareInbox() {
+  return state.user?.id === COMPLEX_CARE_INBOX_USER_ID;
+}
+
 function ccFirstName() {
   const n = (state.senderName || '').trim();
   if (n) return n.split(/[\s\-]+/)[0];
@@ -1076,6 +1082,7 @@ function ccFirstName() {
 }
 function ccSeenAt() { try { return localStorage.getItem('cc_responses_seen_at') || ''; } catch (e) { return ''; } }
 window.ccMarkAllSeen = function () {
+  if (!canSeeComplexCareInbox()) return;
   try { localStorage.setItem('cc_responses_seen_at', new Date().toISOString()); } catch (e) {}
   render();
 };
@@ -1083,14 +1090,18 @@ window.ccMarkAllSeen = function () {
 // Questionnaire responses nobody is told about otherwise: surfaced on the
 // dashboard so a new reply is seen without going to look for it.
 async function loadComplexCareInbox() {
+  if (!canSeeComplexCareInbox()) return;
+
   try {
     const { data, error } = await sb.from('candidate_complex_care')
       .select('candidate_id,interest,experience,skills,population,availability,responded_at,candidates(first_name,last_name,town,county,email,phone)')
       .order('responded_at', { ascending: false }).limit(12);
+    if (!canSeeComplexCareInbox()) return;
     if (error) throw error;
     state.ccInbox = data || [];
     state.ccInboxError = null;
   } catch (e) {
+    if (!canSeeComplexCareInbox()) return;
     state.ccInbox = null;
     state.ccInboxError = e.message || String(e);
   }
@@ -1098,6 +1109,7 @@ async function loadComplexCareInbox() {
 }
 
 function renderWelcomePanel() {
+  if (!canSeeComplexCareInbox()) return '';
   const rows = state.ccInbox;
   if (!rows && !state.ccInboxError) return '';
   const seen = ccSeenAt();
