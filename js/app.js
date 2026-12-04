@@ -4731,10 +4731,11 @@ function renderCandidateRadiusPanel() {
       ` : `
         <div style="margin-top:16px;">
           <div style="display:flex;align-items:center;gap:12px;margin-bottom:8px;flex-wrap:wrap;">
-            <label style="font-size:12px;display:flex;align-items:center;gap:6px;">
-              <span>Select recipients individually</span>
+            <button type="button" class="btn small" id="cand-radius-select-all" ${sel.size === results.length ? 'disabled' : ''}>Select all</button>
+            <button type="button" class="btn small" id="cand-radius-clear-selection" ${sel.size === 0 ? 'disabled' : ''}>Clear selection</button>
+            <span role="status" aria-live="polite" style="font-size:12px;display:flex;align-items:center;gap:6px;">
               <strong>${sel.size}</strong> of ${results.length} selected — within ${state.candRadiusMiles}mi of ${esc(state.candRadiusOrigin.postcode)}
-            </label>
+            </span>
             <button class="btn primary small" id="cand-radius-email-selected" ${sel.size === 0 ? 'disabled' : ''}>✉ Email ${sel.size} selected candidate${sel.size === 1 ? '' : 's'}</button>
           </div>
           <div class="table-wrap">
@@ -5866,9 +5867,13 @@ function bindCandidateEvents() {
   if (radiusSearchBtn) radiusSearchBtn.onclick = runCandidateRadiusSearch;
 
   var radiusSelectAll = document.getElementById('cand-radius-select-all');
-  if (radiusSelectAll) radiusSelectAll.onchange = function(e) {
-    if (e.target.checked) state.candRadiusSelected = new Set((state.candRadiusResults || []).map(function(c) { return c.id; }));
-    else state.candRadiusSelected = new Set();
+  if (radiusSelectAll) radiusSelectAll.onclick = function() {
+    state.candRadiusSelected = new Set((state.candRadiusResults || []).map(function(c) { return c.id; }));
+    render();
+  };
+  var radiusClearSelection = document.getElementById('cand-radius-clear-selection');
+  if (radiusClearSelection) radiusClearSelection.onclick = function() {
+    state.candRadiusSelected = new Set();
     render();
   };
 
