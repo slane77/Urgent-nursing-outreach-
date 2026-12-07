@@ -419,7 +419,7 @@ export async function deliverRecipient(req: Request, user: {id: string; email?: 
     const fromsUsed = new Set<string>();
 
     for (const contact of contacts) {
-      if (!contact.email || !contact.email.includes("@") || !["lead", "live"].includes(contact.status) || (body.source === "hcp" && (!["lead", "live"].includes(contact.status) || contact.hcp_outreach_status !== "ready"))) {
+      if (contact.outreach_protected || !contact.email || !contact.email.includes("@") || !["lead", "live"].includes(contact.status) || (body.source === "hcp" && (!["lead", "live"].includes(contact.status) || contact.hcp_outreach_status !== "ready"))) {
         results.push({ contactId: contact.id, ok: false, error: "skipped" });
         continue;
       }

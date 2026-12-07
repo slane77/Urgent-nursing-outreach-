@@ -58,7 +58,12 @@ export async function mayDispatch(admin, body, recipientId) {
   if(jobError || !job || job.cancelled==='true' || job.cancelled===true) return false;
   const {data,error}=await admin.from('outreach_mailshot_items').select('status,detail')
     .eq('mailshot_id',match[1]).eq('recipient_id',recipientId).maybeSingle();
-  return !error && data?.status==='processing' && data.detail!==CANCEL_DETAIL;
+  if(error || data?.status!=='processing' || data.detail===CANCEL_DETAIL) return false;
+  if(body.audience==='contacts') {
+    const {data:blocked,error:protectionError}=await admin.rpc('outreach_contact_is_protected',{p_id:recipientId});
+    if(protectionError || blocked!==false) return false;
+  }
+  return true;
 }
 
 export function hasContactSourceAccess(profile, source) {

@@ -239,7 +239,7 @@ const HCP_CASE_AUDIENCES = [
   {k:'cm_unclassified', l:'Service type to confirm'}
 ].map(a => ({...a, value:'HCP - Case management - '+a.l}));
 function hcpCampaignEligible(c) {
-  return ['lead','live'].includes(c.status) && c.hcp_outreach_status === 'ready';
+  return !c.outreach_protected && ['lead','live'].includes(c.status) && c.hcp_outreach_status === 'ready';
 }
 function hcpQualificationError(previous, next) {
   if (next.hcp_outreach_status !== 'ready') return null;
@@ -330,6 +330,7 @@ function applyHcpTargeting(q, audience, area) {
   return q;
 }
 function applyContactStatusFilter(q, status, source) {
+  q=q.eq('outreach_protected',false);
   if (source === 'hcp') {
     q = q.eq('hcp_outreach_status', 'ready');
     if (status === 'eligible') return q.in('status', ['lead', 'live']);
@@ -760,7 +761,9 @@ let contactsPageRequest = 0;
 function applyContactFilters(query) {
   // Intake is a date-based view of every new record, including contacts already
   // emailed or unsubscribed. Their stored status and stage remain untouched.
-  if (isRecentImportView(state.dbStage)) {
+  if(state.subTab==='protected') {
+    query=query.eq('outreach_protected',true);
+  } else if (isRecentImportView(state.dbStage)) {
     const bounds=recentImportBounds(state.dbStage==='added_today'?'today':state.recentImportPeriod);
     query=query.gte('created_at',bounds.start).lt('created_at',bounds.end);
     if(state.recentImportUncontactedOnly) query=query.eq('status','lead').eq('stage','new').is('last_emailed_at',null);
@@ -774,6 +777,8 @@ function applyContactFilters(query) {
       else if(state.dbStage && state.dbStage!=='all') query=query.eq('stage',state.dbStage);
     }
   }
+
+  if(state.subTab!=='protected' && !isRecentImportView(state.dbStage) && !['unsubscribed','bounced'].includes(state.subTab)) query=query.eq('outreach_protected',false);
 
   // ── Source filter ──────────────────────────────────────────────────────────
   const sf = state.sourceFilter;
@@ -1347,7 +1352,7 @@ function canSendContactSource(profile, source) {
 function hcpTabVisible() { return canSendContactSource(state.userProfile, 'hcp'); }
 
 function canSelectDatabasePage() {
-  return !['20261201-05-public','20261201-01-review','20261201-01'].includes(state.outreachCampaign) && !isRecentImportView(state.dbStage) && canSendContactSource(state.userProfile, state.sourceFilter);
+  return state.subTab!=='protected' && !['20261201-05-public','20261201-01-review','20261201-01'].includes(state.outreachCampaign) && !isRecentImportView(state.dbStage) && canSendContactSource(state.userProfile, state.sourceFilter);
 }
 
 // Select every matching contact; retrieval pages are not campaign limits.
@@ -1400,7 +1405,7 @@ async function reviewContactMailshot(template, ids, options, contacts) {
     contacts=[];
     for(let offset=0;offset<ids.length;offset+=100){
       const chunk=ids.slice(offset,offset+100);
-      const result=await sb.from('contacts').select('id,first_name,last_name,email,org,notes,department,status,hcp_outreach_status').in('id',chunk);
+      const result=await sb.from('contacts').select('id,first_name,last_name,email,org,notes,department,status,hcp_outreach_status,outreach_protected').in('id',chunk);
       if(result.error||result.data?.length!==chunk.length)return toast('Could not verify every selected recipient. No mailshot queued.','error');
       contacts.push(...result.data);
     }
@@ -1411,7 +1416,7 @@ async function reviewContactMailshot(template, ids, options, contacts) {
   contacts=contacts.filter(c=>{
     if(options.source==='care_home' && (String(c.notes||'').includes('Provider audience: review') || (reviewProvider==='care_home_general' ? String(c.notes||'').includes('Provider audience:') : reviewProvider && c.department!==reviewProvider)))return false;
     const email=String(c.email||'').trim().toLowerCase();
-    if(!['lead','live'].includes(c.status)||!email.includes('@')||seen.has(email)||(options.source==='hcp'&&!hcpCampaignEligible(c)))return false;
+    if(c.outreach_protected||!['lead','live'].includes(c.status)||!email.includes('@')||seen.has(email)||(options.source==='hcp'&&!hcpCampaignEligible(c)))return false;
     seen.add(email);return true;
   });
   if(!contacts.length)return toast('No eligible email addresses remain in this selection.','error');
