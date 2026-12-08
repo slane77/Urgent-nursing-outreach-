@@ -77,10 +77,17 @@ function jobSummary(j                        )         {
 }
 
 // Raw (no-fallback) value for a token name — used to decide whether an optional [[...]] segment survives.
+export function contactGreeting(contact) {
+  const name = String(contact.first_name || '').trim();
+  const recipient = !name || /^(?:team|there|n\/?a|unknown|not known|none|null|-+)$/i.test(name) ? 'team' : name;
+  return `Dear ${recipient},`;
+}
+
 function rawVal(name        , c                         )         {
   const s = (x         ) => (x == null ? "" : String(x).trim());
   const j = (c._jobDetails || {})              ;
   switch (name) {
+    case "Greeting":     return contactGreeting(c);
     case "ComplexCareLink": return s(c._complexCareLink);
     case "FirstName":    return s(c.first_name);
     case "LastName":     return s(c.last_name);
@@ -139,6 +146,7 @@ export function personalize(text        , c                         )         {
   const jobTitle = v(c.job_title, vacancy);
 
   return text
+    .replaceAll("{{Greeting}}", contactGreeting(c)).replaceAll("«Greeting»", contactGreeting(c))
     .replaceAll("{{ComplexCareLink}}", v(c._complexCareLink)).replaceAll("«ComplexCareLink»", v(c._complexCareLink))
     .replaceAll("{{FirstName}}",    first).replaceAll("«FirstName»", first)
     .replaceAll("{{LastName}}",     lastName).replaceAll("«LastName»", lastName)

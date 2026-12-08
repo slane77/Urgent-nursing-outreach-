@@ -422,9 +422,16 @@ function toast(msg, type) {
   setTimeout(() => t.remove(), 3500);
 }
 
+function contactGreeting(contact) {
+  const name = String(contact.first_name || '').trim();
+  const recipient = !name || /^(?:team|there|n\/?a|unknown|not known|none|null|-+)$/i.test(name) ? 'team' : name;
+  return `Dear ${recipient},`;
+}
+
 function personalize(text, contact) {
   if (!text) return '';
   const vals = {
+    Greeting: contactGreeting(contact),
     FirstName: contact.first_name || '',
     LastName:  contact.last_name || '',
     Title:     contact.title || '',
@@ -445,6 +452,7 @@ function personalize(text, contact) {
   const surgery = vals.Org || 'your surgery';
   const town = vals.Town || 'your area';
   return out
+    .replace(/\{\{Greeting\}\}/g, () => vals.Greeting).replace(/«Greeting»/g, () => vals.Greeting)
     .replace(/\{\{FirstName\}\}/g, vals.FirstName).replace(/«FirstName»/g, vals.FirstName)
     .replace(/\{\{LastName\}\}/g, vals.LastName).replace(/«LastName»/g, vals.LastName)
     .replace(/\{\{Title\}\}/g, vals.Title).replace(/«Title»/g, vals.Title)
@@ -459,6 +467,7 @@ function personalize(text, contact) {
 function convertTokensToMergeFields(text) {
   if (!text) return '';
   return text
+    .replace(/\{\{Greeting\}\}/g, '«Greeting»')
     .replace(/\{\{FirstName\}\}/g, '«FirstName»')
     .replace(/\{\{LastName\}\}/g, '«LastName»')
     .replace(/\{\{Title\}\}/g, '«Title»')
@@ -1283,10 +1292,11 @@ function renderTemplates() {
     </div>
     <div class="token-helper">
       <strong>Available personalisation tokens</strong> — paste these into any template:
-      <code>{{FirstName}}</code> <code>{{LastName}}</code> <code>{{Name}}</code>
+      <code>{{Greeting}}</code> <code>{{FirstName}}</code> <code>{{LastName}}</code> <code>{{Name}}</code>
       <code>{{VacancyTitle}}</code> <code>{{Org}}</code> <code>{{Group}}</code> <code>{{Band}}</code> <code>{{Specialty}}</code>
       <code>{{Town}}</code> <code>{{Region}}</code> <code>{{Title}}</code> <code>{{SenderName}}</code>
       <div class="muted" style="margin-top:8px;font-size:12px;line-height:1.55;">
+        <p><strong>{{Greeting}}</strong> = &ldquo;Dear Sarah,&rdquo; when a first name is present, or &ldquo;Dear team,&rdquo; when it is blank. Use this on its own as the opening line; the comma is included.</p>
         <strong>{{VacancyTitle}}</strong> = the exact role from their advert (e.g. &ldquo;Band 6 Physiotherapist&rdquo;) &mdash; the key token for NHS Jobs &amp; GP leads. <code>{{Vacancy}}</code> and <code>{{Role}}</code> are the same thing. <code>{{Band}}</code> and <code>{{Specialty}}</code> also come from the advert. Everything degrades gracefully if a field is blank (e.g. {{FirstName}} &rarr; &ldquo;there&rdquo;, {{Org}} &rarr; &ldquo;your organisation&rdquo;). <code>{{Group}}</code> is the wider care group the home belongs to (the home itself is <code>{{Org}}</code>); it&rsquo;s blank for independent homes, so word any sentence so it still reads if empty. Heads-up: {{Town}} and {{Region}} are usually empty on NHS Jobs leads, so don&rsquo;t build the message around them there.
       </div>
     </div>
@@ -4350,8 +4360,8 @@ async function handleAction(action, id) {
 // ============================================================================
 
 function downloadCsvForMerge() {
-  const headers = ['Title', 'FirstName', 'LastName', 'JobTitle', 'Org', 'Group', 'Email', 'Phone', 'Town', 'Postcode', 'Region', 'Country'];
-  const rows = state.composeQueue.map(c => [c.title, c.first_name, c.last_name, c.job_title, c.org, c.care_group, c.email, c.phone, c.town, c.postcode, c.region, c.country]);
+  const headers = ['Greeting', 'Title', 'FirstName', 'LastName', 'JobTitle', 'Org', 'Group', 'Email', 'Phone', 'Town', 'Postcode', 'Region', 'Country'];
+  const rows = state.composeQueue.map(c => [contactGreeting(c), c.title, c.first_name, c.last_name, c.job_title, c.org, c.care_group, c.email, c.phone, c.town, c.postcode, c.region, c.country]);
   const csv = [headers.map(csvEscape).join(',')].concat(rows.map(r => r.map(csvEscape).join(','))).join('\n');
   downloadFile(csv, `mailshot_${todayStr()}.csv`, 'text/csv');
   toast('CSV downloaded - ready for Word Mail Merge');
