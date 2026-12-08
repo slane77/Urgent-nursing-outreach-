@@ -135,7 +135,8 @@ function deliveryHarness(candidate, providerStatus=201, template={subject:'Hi {{
   const ctx=vm.createContext({crypto,TextEncoder,createClient:()=>admin,Deno:{env:{get:()=> 'synthetic'}},Request,Response,AbortSignal,console,setTimeout:fn=>fn(),fetch:async(url,options)=>{calls++;messages.push(JSON.parse(options.body));return new Response('{}',{status:providerStatus});}});
   const guards=fs.readFileSync(path.join(root,'supabase/functions/mailshot-worker/safety.mjs'),'utf8').replaceAll('export ','');
   const health=fs.readFileSync(path.join(root,'supabase/functions/mailshot-worker/delivery-health.mjs'),'utf8').replaceAll('export ','');
-  vm.runInContext(guards+helper+health+stripTypeScriptTypes(source),ctx);
+  const message=fs.readFileSync(path.join(root,'supabase/functions/_shared/email-message.mjs'),'utf8').replaceAll('export ','');
+  vm.runInContext(guards+helper+health+message+stripTypeScriptTypes(source),ctx);
   return {run:()=>ctx.deliverRecipient(new Request('https://example.invalid',{method:'POST',body:JSON.stringify({batchId:'queue_11111111-1111-4111-8111-111111111111',audience:'candidates',candidateIds:['candidate'],templateId:'template'})}),{id:'user',email:'sender@example.invalid'},template),calls:()=>calls,logs,invitations,messages};
 }
 

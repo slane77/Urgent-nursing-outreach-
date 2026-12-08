@@ -1,6 +1,7 @@
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
 import { deliverRecipient } from './delivery.ts';
 import { campaignSafetyError } from './safety.mjs';
+import { loadCampaignAttachments } from '../_shared/pdf-attachments.mjs';
 const admin = createClient(Deno.env.get('SUPABASE_URL')!,Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!);
 Deno.serve(async (req: Request) => {
   if(req.method!=='POST') return new Response('Method not allowed',{status:405});
@@ -22,7 +23,7 @@ Deno.serve(async (req: Request) => {
     if(error) continue;
     const {data: {user}}=await admin.auth.admin.getUserById(job.owner_id);
     const {count,error:countError}=await admin.from('outreach_mailshot_items').select('id',{count:'exact',head:true}).eq('mailshot_id',id);
-    jobs.set(id,{job,user,safetyError:countError?'Recipient count unavailable; no emails sent':campaignSafetyError(job,count)});
+    jobs.set(id,{job,user,remaining:items.filter((i:any)=>i.mailshot_id===id).length,attachmentsPromise:null,safetyError:countError?'Recipient count unavailable; no emails sent':campaignSafetyError(job,count)});
   }
   let cursor=0, processed=0;
   const started=Date.now();
@@ -42,7 +43,14 @@ Deno.serve(async (req: Request) => {
           const {job,user}=entry;
           const payload={...job.payload,audience:job.audience,batchId:'queue_'+job.id,
             [job.audience==='candidates'?'candidateIds':'contactIds']:[item.recipient_id]};
-          const response=await deliverRecipient(new Request('https://worker.internal/deliver',{method:'POST',body:JSON.stringify(payload)}),user,job.payload.template);
+          // Download once per campaign in this batch, never use expiring URLs or browser memory.
+          entry.attachmentsPromise ||= loadCampaignAttachments(admin,job)
+            .then(attachments=>({attachments}))
+            .catch(()=>({error:'Campaign PDF could not be verified or loaded. No email sent.'}));
+          const prepared=await entry.attachmentsPromise;
+          if(prepared.error) {status='failed';detail=prepared.error;}
+          else {
+          const response=await deliverRecipient(new Request('https://worker.internal/deliver',{method:'POST',body:JSON.stringify(payload)}),user,job.payload.template,prepared.attachments);
           const result=await response.json();
           const recipient=result.results?.[0];
           if(recipient?.ok) {status='sent';detail='Accepted by Brevo';}
@@ -51,8 +59,10 @@ Deno.serve(async (req: Request) => {
           else if(recipient?.error?.startsWith('Brevo ')) {status='failed';detail=recipient.error;}
           else if(result.total===0) {status='skipped';detail='Recipient no longer exists';}
           else {detail=result.error||recipient?.error||detail;}
+          }
         }
       } catch(e) {detail=String(e);}
+      if(entry && --entry.remaining===0) entry.attachmentsPromise=null;
       const {error}=await admin.from('outreach_mailshot_items').update({status,detail:String(detail).slice(0,300),finished_at:new Date().toISOString()}).eq('id',item.id).eq('status','processing');
       if(error) console.error('Could not record queue outcome',item.id);
       else processed++;

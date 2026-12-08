@@ -1421,8 +1421,7 @@ async function reviewContactMailshot(template, ids, options, contacts) {
   });
   if(!contacts.length)return toast('No eligible email addresses remain in this selection.','error');
   ids=contacts.map(c=>c.id);
-  state.modal={type:'mailshot-review',template,ids:[...ids],options:{...options},contacts};
-  renderModal();
+  await openEshotReview('contacts',template,ids,options,contacts);
 }
 
 async function sendFilteredViaBrevo() {
@@ -4388,6 +4387,35 @@ let mailshotSubmitting = false;
 let pendingMailshotRequest = null;
 let lastQueueSucceeded = false;
 
+
+let lastQueueError = '';
+async function eshotMediaRequest(payload, binary=false) {
+  const {data:{session}}=await sb.auth.getSession();
+  if(!session)throw new Error('Sign in again before previewing or uploading.');
+  const multipart=payload instanceof FormData;
+  const response=await fetch(window.CONFIG.SUPABASE_URL+'/functions/v1/outreach-media',{
+    method:'POST',headers:{Authorization:'Bearer '+session.access_token,apikey:window.CONFIG.SUPABASE_ANON_KEY,...(multipart?{}:{'Content-Type':'application/json'})},
+    body:multipart?payload:JSON.stringify(payload),signal:AbortSignal.timeout(60000)
+  });
+  if(!response.ok){const error=await response.json().catch(()=>({}));throw new Error(error.error || 'Could not complete the request. Please retry.');}
+  return binary?response.blob():response.json();
+}
+
+async function openEshotReview(audience,template,ids,options,recipients,onQueued,batchNote='') {
+  if(!window.EshotReview)throw new Error('Reload the app to enable email preview.');
+  const userId=state.user?.id;
+  return window.EshotReview.open({audience,template:{...template},recipients,options:{...options},batchNote,
+    isCurrent:()=>state.user?.id===userId,
+    api:eshotMediaRequest,
+    queue:async extra=>{
+      if(state.user?.id!==userId)throw new Error('Your account changed. Open a new preview.');
+      const id=await queueMailshot(audience,template,[...ids],{...options,...extra});
+      if(!id)throw new Error(lastQueueError || 'Could not confirm the queue request. Retry this same selection to check it safely.');
+      return id;
+    },onQueued
+  });
+}
+
 async function queueMailshot(audience, template, ids, options) {
   if(mailshotSubmitting) return;
   if(!ids?.length) return toast('Choose at least one recipient.','error');
@@ -4398,6 +4426,7 @@ async function queueMailshot(audience, template, ids, options) {
   }
   mailshotSubmitting=true;
   lastQueueSucceeded=false;
+  lastQueueError='';
   try {
     const {data,error}=await sb.rpc('queue_outreach_mailshot',{
       p_id:pendingMailshotRequest.id,p_audience:audience,p_template:template.id,
@@ -4410,6 +4439,7 @@ async function queueMailshot(audience, template, ids, options) {
     await refreshMailshots();
     return data;
   } catch(error) {
+    lastQueueError=error.message;
     toast('Could not confirm the queue request. Retry this same selection to check it safely: '+error.message,'error');
   } finally {mailshotSubmitting=false;}
 }
@@ -5418,7 +5448,7 @@ function renderCandidateSend() {
 
       <div style="margin-top:14px;display:flex;align-items:center;gap:12px;flex-wrap:wrap;">
         <button class="btn primary" id="cand-send-btn" ${!template || state.candSending || n === 0 ? 'disabled' : ''}>
-          ${state.candSending ? '<span class="spinner-inline"></span> Sending…' : icon('mail') + '&nbsp;Send ' + n.toLocaleString() + ' Emails via Brevo'}
+          ${state.candSending ? '<span class="spinner-inline"></span> Sending…' : icon('mail') + '&nbsp;Preview &amp; queue ' + n.toLocaleString() + ' emails'}
         </button>
         ${!template ? '<span class="muted" style="font-size:12px;">Select a template first</span>' : ''}
       </div>
@@ -5469,20 +5499,33 @@ async function buildCandidateSendIds() {
 const CANDIDATE_BATCH_LIMIT = 500;
 
 async function startCandidateSend() {
+  if(state.candReviewLoading)return;
   const all=state.candSendIds||[];
   const template=state.templates.find(t=>t.id===state.candTemplateId);
   if(!template||!all.length) return toast('Select a template and candidates');
-  const ids=all.slice(0,CANDIDATE_BATCH_LIMIT);
-  const remaining=all.length-ids.length;
-  const batchNote=remaining?'\n\nThis batch is '+ids.length+' of '+all.length+' selected. The other '+remaining+' stay selected for the next batch.':'';
-  if(!confirm('Queue "'+template.name+'" for '+ids.length+' candidates?'+batchNote+'\nFrom: '+(state.senderEmail||state.user.email)+'\nSending continues after you close the browser.')) return;
-  await queueMailshot('candidates',template,ids,{jobDetails:state.candSendJobDetails||null});
-  if(!lastQueueSucceeded) return;
-  if(state.candSelected) ids.forEach(id=>state.candSelected.delete(id));
-  state.candSendIds=all.slice(CANDIDATE_BATCH_LIMIT);
-  if(remaining) toast('Queued '+ids.length+'. '+remaining+' still selected — send again for the next batch.');
-  else { state.candSendMode=false; state.candSendIds=null; }
-  render();
+  const userId=state.user?.id;
+  const ids=all.slice(0,CANDIDATE_BATCH_LIMIT),remaining=all.length-ids.length;
+  const batchNote=remaining?'This batch contains '+ids.length+' of '+all.length+' selected. The other '+remaining+' stay selected for the next batch.':'';
+  state.candReviewLoading=true;
+  try {
+    const recipients=[];
+    for(let offset=0;offset<ids.length;offset+=100){
+      const chunk=ids.slice(offset,offset+100);
+      const {data,error}=await sb.from('candidates').select('id,first_name,last_name,email,sector,status,unsubscribed').in('id',chunk);
+      if(error || data?.length!==chunk.length)throw new Error('Could not verify every selected candidate. No emails queued.');
+      if(data.some(c=>!c.email?.includes('@') || c.unsubscribed || c.status==='do_not_use'))throw new Error('A selected candidate is no longer emailable. Refresh the selection.');
+      recipients.push(...data);
+    }
+    if(state.user?.id!==userId || state.candTemplateId!==template.id || !state.candSendMode)throw new Error('Your selection changed. Open a new preview.');
+    await openEshotReview('candidates',template,ids,{jobDetails:state.candSendJobDetails||null},recipients,()=>{
+      if(state.candSelected)ids.forEach(id=>state.candSelected.delete(id));
+      state.candSendIds=all.slice(CANDIDATE_BATCH_LIMIT);
+      if(remaining)toast('Queued '+ids.length+'. '+remaining+' still selected for the next batch.');
+      else {state.candSendMode=false;state.candSendIds=null;}
+      render();
+    },batchNote);
+  } catch(error){toast(error.message,'error');}
+  finally{state.candReviewLoading=false;}
 }
 
 async function updateCandidate(id, patch) {

@@ -27,7 +27,7 @@ function harness(rows=[],delay){
  vm.runInContext(section('const HCP_AREAS =','const MODAL_SOURCE_OPTIONS =')+section('function applyComposeSourceFilter(','async function buildComposeQueueFromDb()')+section('function contactSendError(','async function reviewContactMailshot(')+section('async function sendFilteredViaBrevo()','async function buildAllComposeContactsFromDb()'),ctx);
  return {ctx,state,template,calls,messages,queries,reads:()=>reads};
 }
-function contacts(n){return Array.from({length:n},(_,i)=>({id:String(i),email:`contact${i}@example.invalid`,org:`Organisation ${i}`,notes:'Source: HCP Complex Care',hcp_outreach_status:'ready',hcp_pathway:'complex_care',status:'lead',group_name:"HCP - Priority children's complex care",care_group:'Lewisham',region:'London',country:'England',town:'Lewisham',department:'icb'}));}
+function contacts(n){return Array.from({length:n},(_,i)=>({id:String(i),email:`contact${i}@example.invalid`,org:`Organisation ${i}`,notes:'Source: HCP Complex Care',outreach_protected:false,hcp_outreach_status:'ready',hcp_pathway:'complex_care',status:'lead',group_name:"HCP - Priority children's complex care",care_group:'Lewisham',region:'London',country:'England',town:'Lewisham',department:'icb'}));}
 test('197 matching contacts reach one review without queuing any emails',async()=>{
  const h=harness(contacts(197));await h.ctx.sendFilteredViaBrevo();assert.equal(h.calls.length,1);assert.equal(h.calls[0][1].length,197);assert.equal(h.calls[0][2].source,'hcp');assert.equal(h.state.composeReviewLoading,false);
 });
