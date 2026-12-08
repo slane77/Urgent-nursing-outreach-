@@ -4,6 +4,7 @@ import { PDF_BUCKET, PDF_LIMIT, UUID, validatePdf, pdfHash } from '../_shared/pd
 import { hasContactSourceAccess, matchesContactSource } from '../mailshot-worker/safety.mjs';
 import { hasComplexCareLink } from '../mailshot-worker/complex-care-link.mjs';
 import { deliveryBlockReason } from '../mailshot-worker/delivery-health.mjs';
+import { sendTestEmail } from './test-email.mjs';
 
 const cors={'Access-Control-Allow-Origin':'*','Access-Control-Allow-Headers':'authorization, apikey, content-type, x-client-info','Access-Control-Allow-Methods':'POST, OPTIONS'};
 const json=(value:unknown,status=200)=>Response.json(value,{status,headers:{...cors,'Cache-Control':'no-store'}});
@@ -71,7 +72,7 @@ export async function handleMedia(req:Request, injectedAdmin?:any) {
       if(content.length!==file.bytes || await pdfHash(content)!==file.sha256)throw Error('PDF version could not be verified.');
       return new Response(content,{headers:{...cors,'Content-Type':'application/pdf','Content-Disposition':"inline; filename*=UTF-8''"+encodeURIComponent(file.name),'Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff'}});
     }
-    if(body.action!=='preview')return json({error:'Unknown action.'},400);
+    if(!['preview','send-test'].includes(body.action))return json({error:'Unknown action.'},400);
     if(!['contacts','candidates'].includes(body.audience) || !UUID.test(body.templateId) || !UUID.test(body.recipientId))throw Error('Select a template and recipient to preview.');
     const {data:template,error:templateError}=await admin.from('templates').select('id,name,subject,body').eq('id',body.templateId).single();
     if(templateError || !template)throw Error('Template no longer available.');
@@ -99,6 +100,8 @@ export async function handleMedia(req:Request, injectedAdmin?:any) {
     const sender=resolveSender(profile,user,options,senders || [],recipient);
     const context=messageContext(body.audience,recipient,sender,options.jobDetails,personalLink?'[Personal questionnaire link generated when sent]':'');
     const subject=personalize(template.subject,context),text=personalize(template.body,context);
-    return json({subject,text,html:toHtml(text),sender,replyTo:sender,recipient:{id:recipient.id,email:recipient.email,name:[recipient.first_name,recipient.last_name].filter(Boolean).join(' '),org:recipient.org || ''},reviewTemplate:{subject:template.subject,body:template.body},templateName:template.name,personalLink});
+    const preview={subject,text,html:toHtml(text),sender,replyTo:sender,recipient:{id:recipient.id,email:recipient.email,name:[recipient.first_name,recipient.last_name].filter(Boolean).join(' '),org:recipient.org || ''},reviewTemplate:{subject:template.subject,body:template.body},templateName:template.name,personalLink,testRecipient:user.email};
+    if(body.action==='send-test')return json(await sendTestEmail(admin,user,body,preview,Deno.env.get('BREVO_API_KEY')));
+    return json(preview);
   } catch(error) {return json({error:error instanceof Error?error.message:'Request could not be completed.'},400);}
 }

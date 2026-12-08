@@ -7,6 +7,7 @@ import * as email from '../supabase/functions/_shared/email-message.mjs';
 import * as pdf from '../supabase/functions/_shared/pdf-attachments.mjs';
 import {hasContactSourceAccess,matchesContactSource} from '../supabase/functions/mailshot-worker/safety.mjs';
 import {hasComplexCareLink} from '../supabase/functions/mailshot-worker/complex-care-link.mjs';
+import {sendTestEmail} from '../supabase/functions/outreach-media/test-email.mjs';
 
 const owner='11111111-1111-4111-8111-111111111111',other='22222222-2222-4222-8222-222222222222';
 const id='33333333-3333-4333-8333-333333333333',tid='44444444-4444-4444-8444-444444444444';
@@ -17,19 +18,28 @@ function harness(config={}) {
     templates:[{id:tid,name:'HCP',subject:'Hello {{FirstName}}',body:'Hi[[ {{FirstName}}]],\n{{Org}}\n{{JobSummary}}\nhttps://example.invalid/guide.pdf'}],
     contacts:[{id,first_name:'Alex',last_name:'Example',org:'Example Commissioning',email:'alex@example.invalid',notes:'Source: HCP Complex Care',hcp_outreach_status:'ready',hcp_pathway:'complex_care',status:'lead',department:'icb'}],
     candidates:[{id,first_name:'Alex',last_name:'Example',email:'alex@example.invalid',status:'active',unsubscribed:false,sector:'nursing_urgent',specialty:'mental_health',county:'Essex'}],sender_addresses:[],candidate_complex_care:[],outreach_attachments:[],...config.rows};
-  const objects=new Map();let bucket=null,uploads=0,downloads=0;
-  const admin={auth:{getUser:async token=>token==='valid'?{data:{user:{id:owner,email:'sender@example.invalid'}}}:{error:{message:'bad token'}}},
-    from(table){const filters=[];let single=false,maybe=false,head=false,insert=null,limit=Infinity;
-      const q={select(_fields,opts){head=opts?.head;return q;},eq(k,v){filters.push(r=>r[k]===v);return q;},gte(k,v){filters.push(r=>r[k]>=v);return q;},in(k,v){filters.push(r=>v.includes(r[k]));return q;},order(){return q;},limit(n){limit=n;return q;},single(){single=true;return q;},maybeSingle(){single=true;maybe=true;return q;},insert(value){insert=value;return q;},
-      then(resolve,reject){if(insert){rows[table] ||= [];rows[table].push({...insert,created_at:new Date().toISOString()});}const data=(rows[table]||[]).filter(r=>filters.every(f=>f(r))).slice(0,limit);return Promise.resolve({data:head?null:single?data[0]||null:data,count:data.length,...(single&&!maybe&&!data.length?{error:{message:'Missing'}}:{})}).then(resolve,reject);}};return q;},
-    rpc:async()=>({data:config.protected || false}),
+  const objects=new Map(),requests=[];let bucket=null,uploads=0,downloads=0;
+  const admin={auth:{getUser:async token=>token==='valid'?{data:{user:{id:owner,email:config.userEmail || 'sender@example.invalid'}}}:{error:{message:'bad token'}}},
+    from(table){const filters=[];let single=false,maybe=false,head=false,insert=null,patch=null,limit=Infinity;
+      const q={select(_fields,opts){head=opts?.head;return q;},eq(k,v){filters.push(r=>r[k]===v);return q;},gte(k,v){filters.push(r=>r[k]>=v);return q;},in(k,v){filters.push(r=>v.includes(r[k]));return q;},order(){return q;},limit(n){limit=n;return q;},single(){single=true;return q;},maybeSingle(){single=true;maybe=true;return q;},insert(value){insert=value;return q;},update(value){patch=value;return q;},
+      then(resolve,reject){if(insert){rows[table] ||= [];rows[table].push({...insert,created_at:new Date().toISOString()});}const data=(rows[table]||[]).filter(r=>filters.every(f=>f(r))).slice(0,limit);if(patch)data.forEach(r=>Object.assign(r,patch));return Promise.resolve({data:head?null:single?data[0]||null:data,count:data.length,...(single&&!maybe&&!data.length?{error:{message:'Missing'}}:{})}).then(resolve,reject);}};return q;},
+    rpc:async(name,args)=>{
+      if(name==='outreach_contact_is_protected')return {data:config.protected || false};
+      assert.equal(name,'claim_outreach_test_email');
+      if(config.claimError)return {error:{message:config.claimError}};
+      rows.outreach_test_emails ||= [];
+      const previous=rows.outreach_test_emails.find(r=>r.id===args.p_id);
+      if(previous)return previous.request_hash!==args.p_hash?{error:{message:'Test request has changed'}}:{data:{claimed:false,status:previous.status,detail:previous.detail}};
+      rows.outreach_test_emails.push({id:args.p_id,owner_id:args.p_owner,request_hash:args.p_hash,status:'processing'});
+      return {data:{claimed:true,status:'processing'}};
+    },
     storage:{getBucket:async()=>bucket?{data:bucket}:{error:{}},createBucket:async(_name,options)=>{bucket=options;return {data:bucket};},from(name){assert.equal(name,pdf.PDF_BUCKET);return {upload:async(path,bytes,options)=>{assert.equal(options.upsert,false);objects.set(path,new Uint8Array(bytes));uploads++;return {};},download:async path=>{downloads++;return objects.has(path)?{data:new Blob([objects.get(path)])}:{error:{message:'Missing'}};},remove:async paths=>{paths.forEach(p=>objects.delete(p));return {};}};}}
   };
   let source=fs.readFileSync(new URL('../supabase/functions/outreach-media/handler.ts',import.meta.url),'utf8').replace(/^import .*;\r?\n/gm,'').replace('export async function','async function');
-  const context=vm.createContext({Request,Response,File,Blob,FormData,Uint8Array,TextEncoder,TextDecoder,crypto,console,...email,...pdf,hasContactSourceAccess,matchesContactSource,hasComplexCareLink,deliveryBlockReason:async()=>config.blocked||null});
+  const context=vm.createContext({Request,Response,File,Blob,FormData,Uint8Array,TextEncoder,TextDecoder,crypto,console,...email,...pdf,hasContactSourceAccess,matchesContactSource,hasComplexCareLink,deliveryBlockReason:async()=>config.blocked||null,Deno:{env:{get:()=> 'fixture-only'}},sendTestEmail:(...args)=>sendTestEmail(...args,async(url,init)=>{assert.equal(url,'https://api.brevo.com/v3/smtp/email');requests.push(JSON.parse(init.body));if(config.sendThrows)throw Error('Lost response');return new Response(JSON.stringify({messageId:'fixture-only'}),{status:config.providerStatus || 201});})});
   vm.runInContext(stripTypeScriptTypes(source),context);
   const call=(payload,token='valid')=>context.handleMedia(new Request('https://example.invalid/media',{method:'POST',headers:{Authorization:'Bearer '+token,...(payload instanceof FormData?{}:{'Content-Type':'application/json'})},body:payload instanceof FormData?payload:JSON.stringify(payload)}),admin);
-  return {admin,rows,objects,call,get bucket(){return bucket;},get uploads(){return uploads;},get downloads(){return downloads;}};
+  return {admin,rows,objects,call,requests,get bucket(){return bucket;},get uploads(){return uploads;},get downloads(){return downloads;}};
 }
 
 test('PDF validation rejects renamed non-PDFs, missing endings, large files and unsafe names',()=>{
@@ -90,4 +100,39 @@ test('campaigns without attachments keep their existing send path',async()=>{
   const fail={from(){assert.fail('No attachment read expected');}};
   assert.deepEqual(await pdf.loadCampaignAttachments(fail,{payload:{}}),[]);
   assert.deepEqual(await pdf.loadCampaignAttachments(fail,{payload:{attachments:[]}}),[]);
+});
+
+function testRequest(h,extra={}) {
+  const t=h.rows.templates[0];
+  return {action:'send-test',audience:'contacts',templateId:tid,recipientId:id,options:{source:'hcp'},attachmentIds:[],requestId:'55555555-5555-4555-8555-555555555555',reviewTemplate:{subject:t.subject,body:t.body},...extra};
+}
+
+test('test email goes only to the authenticated user with the reviewed content and PDFs; retries do not resend',async()=>{
+  const h=harness({userEmail:'owner@example.invalid'});const form=new FormData();form.append('file',new File([validBytes],'Guide.pdf',{type:'application/pdf'}));
+  const {attachment}=await (await h.call(form)).json();
+  const request=testRequest(h,{attachmentIds:[attachment.id],to:[{email:'outsider@example.invalid'}],cc:[{email:'outsider@example.invalid'}],bcc:[{email:'outsider@example.invalid'}],sender:{email:'outsider@example.invalid'}});
+  const response=await h.call(request);assert.equal(response.status,200,await response.clone().text());const result=await response.json();assert.equal(result.status,'sent');assert.equal(result.to,'owner@example.invalid');
+  const p=h.requests[0];assert.deepEqual(p.to,[{email:'owner@example.invalid'}]);assert.equal(p.cc,undefined);assert.equal(p.bcc,undefined);assert.equal(p.sender.email,'sender@example.invalid');assert.equal(p.replyTo.email,'sender@example.invalid');assert.equal(p.subject,'[TEST] Hello Alex');assert.match(p.textContent,/Hi Alex/);assert.deepEqual(Buffer.from(p.attachment[0].content,'base64'),Buffer.from(validBytes));
+  assert.equal((await (await h.call(request)).json()).status,'sent');assert.equal(h.requests.length,1);
+  assert.equal(h.rows.email_sends,undefined);assert.equal(h.rows.outreach_mailshots,undefined);assert.equal(h.rows.outreach_test_emails[0].status,'sent');
+});
+
+test('candidate tests keep questionnaire links as placeholders and use the named greeting',async()=>{
+  const h=harness();h.rows.templates[0].body='{{Greeting}}\n{{ComplexCareLink}}';
+  assert.equal((await (await h.call(testRequest(h,{audience:'candidates'}))).json()).status,'sent');
+  assert.match(h.requests[0].textContent,/Dear Alex,/);assert.match(h.requests[0].textContent,/generated when sent/);assert.equal(h.rows.complex_care_invitations,undefined);
+});
+
+test('test sends reject stale previews, unowned PDFs, protected recipients and rate limits before provider dispatch',async()=>{
+  for(const [config,extra,status] of [[{}, {reviewTemplate:{subject:'changed',body:'changed'}},400],[{}, {attachmentIds:[id]},400],[{protected:true},{},403],[{claimError:'Hourly test limit'},{},400]]) {
+    const h=harness(config);assert.equal((await h.call(testRequest(h,extra))).status,status);assert.equal(h.requests.length,0);
+  }
+});
+
+test('test outcomes distinguish provider rejection from a lost response and never automatically resend either',async()=>{
+  for(const [config,status] of [[{providerStatus:400},'failed'],[{providerStatus:500},'uncertain'],[{sendThrows:true},'uncertain']]) {
+    const h=harness(config),request=testRequest(h);
+    assert.equal((await (await h.call(request)).json()).status,status);
+    assert.equal((await (await h.call(request)).json()).status,status);assert.equal(h.requests.length,1);
+  }
 });

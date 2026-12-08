@@ -6,6 +6,8 @@ Attach up to three PDFs, with a maximum of 5 MB per file and 10 MB combined. Upl
 
 Type `SEND <recipient count>` after reviewing the email and attachments. Upload or preview failures prevent queueing. The existing two-minute cancellation window and recipient protection checks still apply. Candidate campaigns retain their 500-recipient batch limit.
 
+Use **Send test to myself** to receive the selected preview and PDFs at the authenticated account's email address. The destination is resolved by the server and cannot be overridden. Tests use the same sender and content as the preview, prefixed with `[TEST]` in the subject. They do not create a campaign, mark a contact as emailed, or create live questionnaire invitations. A server-only audit, request IDs and provider idempotency header prevent automatic duplicate dispatch after a lost response. Tests are limited to 30 per hour per user. Apply `sql/outreach_test_emails.sql` before deploying the test-enabled media endpoint.
+
 The queue takes the current template and an owner-validated attachment manifest. A template edited after preview must be reviewed again. The worker verifies each selected PDF against its saved SHA-256 and sends the bytes as Brevo attachments. A missing or changed file fails the item before provider dispatch. The queued file selection does not depend on an open browser or an expiring link.
 
 ## Deployment
