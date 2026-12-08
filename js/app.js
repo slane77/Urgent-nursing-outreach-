@@ -904,12 +904,22 @@ async function loadContactsPage(preserveSelection = false) {
 }
 
 async function loadTemplates() {
-  const { data, error } = await sb.from('templates').select('*').order('name');
+  const userId = state.user?.id;
+  const ownOnly = state.userProfile?.own_templates_only === true;
+  state.templates = [];
+  if (!userId) return;
+  let query = sb.from('templates').select('*');
+  if (ownOnly) query = query.eq('created_by', userId);
+  const { data, error } = await query.order('name');
+  if (state.user?.id !== userId || (state.userProfile?.own_templates_only === true) !== ownOnly) return;
   if (error) {
     toast('Failed to load templates: ' + error.message, 'error');
     return;
   }
-  state.templates = data || [];
+  state.templates = (data || []).filter(t => !ownOnly || t.created_by === userId);
+  for (const key of ['composeTemplateId', 'candTemplateId']) {
+    if (!state.templates.some(t => t.id === state[key])) state[key] = null;
+  }
 }
 
 async function addContact(c) {
@@ -932,17 +942,22 @@ async function setContactStatus(id, status) {
 }
 
 async function addTemplate(t) {
-  const { data, error } = await sb.from('templates').insert([t]).select().single();
+  if (!state.user?.id) return { data: null, error: { message: 'Sign in to save a template.' } };
+  const { data, error } = await sb.from('templates').insert([{ ...t, created_by: state.user.id }]).select().single();
   return { data, error };
 }
 
 async function updateTemplateById(id, updates) {
-  const { data, error } = await sb.from('templates').update(updates).eq('id', id).select().single();
+  let query = sb.from('templates').update(updates).eq('id', id);
+  if (state.userProfile?.own_templates_only === true) query = query.eq('created_by', state.user?.id);
+  const { data, error } = await query.select().single();
   return { data, error };
 }
 
 async function deleteTemplateById(id) {
-  const { error } = await sb.from('templates').delete().eq('id', id);
+  let query = sb.from('templates').delete().eq('id', id);
+  if (state.userProfile?.own_templates_only === true) query = query.eq('created_by', state.user?.id);
+  const { error } = await query;
   return error;
 }
 
@@ -1287,7 +1302,7 @@ function renderDatabase() {
 function renderTemplates() {
   return `
     <div class="toolbar">
-      <h2 class="section-title" style="margin:0;flex:1;">Email Templates</h2>
+      <h2 class="section-title" style="margin:0;flex:1;">${state.userProfile?.own_templates_only === true ? 'My templates' : 'Email Templates'}</h2>
       <button class="btn primary" id="add-template-btn">+ New Template</button>
     </div>
     <div class="token-helper">
