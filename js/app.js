@@ -178,8 +178,10 @@ const state = {
   hcpAreaFilter: 'all',
   hcpAudienceFilter: 'all',
   hcpCommissioningFilter: 'all',
+  hcpAgeFilter: 'all',
   composeHcpAudienceFilter: 'all',
   composeHcpCommissioningFilter: 'all',
+  composeHcpAgeFilter: 'all',
   composeAreaFilter: 'all',
   // Multi-select
   selected: new Set()
@@ -216,6 +218,21 @@ const HCP_AREAS = [
   { k: 'case_management', l: 'Case Management' },
   { k: 'private',         l: 'Private / Family' },
 ];
+
+const HCP_AGE_LABELS = {adult:'Adults',cyp:'CYP / children',all_ages:'All ages',unconfirmed:'Age remit unconfirmed'};
+function hcpAgeLabel(value) { return HCP_AGE_LABELS[value] || HCP_AGE_LABELS.unconfirmed; }
+function applyHcpAgeFilter(query, age) {
+  return Object.hasOwn(HCP_AGE_LABELS,age) ? query.eq('hcp_age_group',age) : query;
+}
+function hcpAgeReview(recipients, template) {
+  const counts={adult:0,cyp:0,all_ages:0,unconfirmed:0};
+  for(const c of recipients)counts[Object.hasOwn(counts,c.hcp_age_group)?c.hcp_age_group:'unconfirmed']++;
+  const summary=Object.entries(counts).map(([k,n])=>`${hcpAgeLabel(k)}: ${n}`).join(' · ');
+  const match=/^HCP \| Short PDF intro \| (Adults|CYP|All ages)$/.exec(template.name||'');
+  const intended=match?{Adults:'adult',CYP:'cyp','All ages':'all_ages'}[match[1]]:null;
+  const different=intended?recipients.length-counts[intended]:0;
+  return {summary,warning:different?`${different} recipients do not have the ${hcpAgeLabel(intended)} label used by this template. Review the age filter before sending.`:counts.unconfirmed?`${counts.unconfirmed} recipients have an unconfirmed age remit. Check their team before using an age-specific message.`:''};
+}
 
 const HCP_SEGMENT_OPTIONS = [
   {k:'complex_care',l:'1. Adult & children’s complex-care brokerage / individual packages'},
@@ -337,9 +354,10 @@ function applyContactStatusFilter(q, status, source) {
   }
   return q.eq('status', status === 'eligible' ? 'lead' : status);
 }
-function renderHcpTargeting(prefix, audience, area) {
+function renderHcpTargeting(prefix, audience, area, age='all') {
   const option = a => `<option value="${a.k}" ${audience===a.k?'selected':''}>${esc(a.l)}</option>`;
   return `<div class="field-row">
+    <div class="field"><label for="${prefix}-age">Recipient age remit</label><select class="select" id="${prefix}-age"><option value="all" ${age==='all'?'selected':''}>Any age / includes unconfirmed</option>${Object.entries(HCP_AGE_LABELS).map(([k,l])=>`<option value="${k}" ${age===k?'selected':''}>${esc(l)}</option>`).join('')}</select></div>
     <div class="field"><label for="${prefix}-audience">Referral audience</label>
       <select class="select" id="${prefix}-audience">
         <optgroup label="Care-package commissioning">${HCP_SEGMENT_OPTIONS.slice(0,2).map(option).join('')}</optgroup>
@@ -743,7 +761,7 @@ async function openDatabaseView(stage = 'all', source = 'all') {
   Object.assign(state, {
     view: 'database', subTab: isRecentImportView(stage) ? 'all' : stage === 'live' ? 'live' : source === 'hcp' && stage === 'all' ? 'eligible' : 'lead',
     dbStage: stage === 'live' ? 'all' : stage, sourceFilter: source,
-    search: '', regionFilter: '', countryFilter: '', outreachCampaign:'', dbOwnerFilter:'all', dbBandFilter:'', hcpAudienceFilter:'all', hcpAreaFilter:'all', hcpCommissioningFilter:'all', hcpReadyOnly:false, ahpSpecialtyFilter: 'all',
+    search: '', regionFilter: '', countryFilter: '', outreachCampaign:'', dbOwnerFilter:'all', dbBandFilter:'', hcpAudienceFilter:'all', hcpAreaFilter:'all', hcpCommissioningFilter:'all',hcpAgeFilter:'all', hcpReadyOnly:false, ahpSpecialtyFilter: 'all',
     page: 1, selected: new Set()
   });
   if(isRecentImportView(stage)) {state.recentImportPeriod=stage==='added_today'?'today':'7';state.recentImportUncontactedOnly=false;}
@@ -758,7 +776,7 @@ async function openDatabaseView(stage = 'all', source = 'all') {
 async function changeDatabaseSource(source) {
   const keepIntake=isRecentImportView(state.dbStage);
   Object.assign(state,{sourceFilter:source,subTab:keepIntake?'all':source==='hcp'?'eligible':'lead',
-    dbStage:keepIntake?state.dbStage:'all',ahpSpecialtyFilter:'all',hcpAreaFilter:'all',hcpAudienceFilter:'all',hcpCommissioningFilter:'all',selected:new Set(),
+    dbStage:keepIntake?state.dbStage:'all',ahpSpecialtyFilter:'all',hcpAreaFilter:'all',hcpAudienceFilter:'all',hcpCommissioningFilter:'all',hcpAgeFilter:'all',selected:new Set(),
     page:1,search:'',regionFilter:'',countryFilter:'',dbBandFilter:'',outreachCampaign:'',hcpReadyOnly:source==='hcp',dbDrawer:null});
   await Promise.all([loadSourceStatusCounts(),loadContactsPage()]);render();
 }
@@ -819,7 +837,7 @@ function applyContactFilters(query) {
   } else if (sf === 'hcp') {
     query = query.ilike('notes', '%Source: HCP Complex Care%');
     if(state.hcpReadyOnly) query=query.eq('hcp_outreach_status','ready');
-    query = applyHcpTargeting(query, state.hcpAudienceFilter, state.hcpCommissioningFilter);
+    query = applyHcpAgeFilter(applyHcpTargeting(query, state.hcpAudienceFilter, state.hcpCommissioningFilter), state.hcpAgeFilter);
     if (state.hcpAreaFilter && state.hcpAreaFilter !== 'all') {
       query = query.eq('department', state.hcpAreaFilter);
     }
@@ -1051,7 +1069,7 @@ function applyComposeSubFilter(q, sel) {
   if ((s === 'ahp' || s === 'nhs_scotland') && st.composeSpecialtyFilter && st.composeSpecialtyFilter !== 'all') return q.eq('department', st.composeSpecialtyFilter);
   if (s === 'hcp') {
     if (st.composeAreaFilter && st.composeAreaFilter !== 'all') q = q.eq('department', st.composeAreaFilter);
-    return applyHcpTargeting(q, st.composeHcpAudienceFilter, st.composeHcpCommissioningFilter);
+    return applyHcpAgeFilter(applyHcpTargeting(q, st.composeHcpAudienceFilter, st.composeHcpCommissioningFilter), st.composeHcpAgeFilter);
   }
   return q;
 }
@@ -1383,7 +1401,7 @@ function canSelectDatabasePage() {
 // Select every matching contact; retrieval pages are not campaign limits.
 async function selectAllMatchingContacts() {
   if(!canSelectDatabasePage()||state.loadingPage||state.selectingAll)return;
-  const fingerprint=()=>JSON.stringify([state.user?.id,state.view,state.sourceFilter,state.subTab,state.dbStage,state.search,state.regionFilter,state.countryFilter,state.ahpSpecialtyFilter,state.hcpAreaFilter,state.hcpAudienceFilter,state.hcpCommissioningFilter,state.hcpReadyOnly,state.dbOwnerFilter,state.dbBandFilter,state.outreachCampaign]);
+  const fingerprint=()=>JSON.stringify([state.user?.id,state.view,state.sourceFilter,state.subTab,state.dbStage,state.search,state.regionFilter,state.countryFilter,state.ahpSpecialtyFilter,state.hcpAreaFilter,state.hcpAudienceFilter,state.hcpCommissioningFilter,state.hcpAgeFilter,state.hcpReadyOnly,state.dbOwnerFilter,state.dbBandFilter,state.outreachCampaign]);
   const requested=fingerprint(), ids=new Set();
   state.selectingAll=true;
   try {
@@ -1424,21 +1442,23 @@ async function reviewContactMailshot(template, ids, options, contacts) {
   const reviewSource=state.composeSourceFilter;
   const reviewTemplate=state.composeTemplateId;
   const reviewProviderFilter=state.composeProviderFilter;
+  const reviewAge=state.composeHcpAgeFilter;
   const error=contactSendError(template,ids.length,options);
   if(error) return toast(error,'error');
   if(!contacts) {
     contacts=[];
     for(let offset=0;offset<ids.length;offset+=100){
       const chunk=ids.slice(offset,offset+100);
-      const result=await sb.from('contacts').select('id,first_name,last_name,email,org,notes,department,status,hcp_outreach_status,outreach_protected').in('id',chunk);
+      const result=await sb.from('contacts').select('id,first_name,last_name,email,org,notes,department,status,hcp_outreach_status,outreach_protected,hcp_age_group').in('id',chunk);
       if(result.error||result.data?.length!==chunk.length)return toast('Could not verify every selected recipient. No mailshot queued.','error');
       contacts.push(...result.data);
     }
   }
-  if(state.user?.id!==reviewUser||state.composeSourceFilter!==reviewSource||state.composeTemplateId!==reviewTemplate||state.composeProviderFilter!==reviewProviderFilter||state.view!=='compose')return toast('Your selection changed. Review it again.','error');
+  if(state.user?.id!==reviewUser||state.composeSourceFilter!==reviewSource||state.composeTemplateId!==reviewTemplate||state.composeProviderFilter!==reviewProviderFilter||state.composeHcpAgeFilter!==reviewAge||state.view!=='compose')return toast('Your selection changed. Review it again.','error');
   const reviewProvider=options.source==='care_home' ? options.subSource : null;
   const seen=new Set();
   contacts=contacts.filter(c=>{
+    if(options.source==='hcp' && Object.hasOwn(HCP_AGE_LABELS,reviewAge) && c.hcp_age_group!==reviewAge)return false;
     if(options.source==='care_home' && (String(c.notes||'').includes('Provider audience: review') || (reviewProvider==='care_home_general' ? String(c.notes||'').includes('Provider audience:') : reviewProvider && c.department!==reviewProvider)))return false;
     const email=String(c.email||'').trim().toLowerCase();
     if(c.outreach_protected||!['lead','live'].includes(c.status)||!email.includes('@')||seen.has(email)||(options.source==='hcp'&&!hcpCampaignEligible(c)))return false;
@@ -1484,7 +1504,7 @@ function composeReviewLimit(selection = state) {
 function composeReviewKey(selection) {
   return JSON.stringify([selection.composeTemplateId, selection.composeSourceFilter,
     selection.composeListFilter, selection.composeSpecialtyFilter, selection.composeAreaFilter, selection.composeProviderFilter,
-    selection.composeHcpAudienceFilter, selection.composeHcpCommissioningFilter,
+    selection.composeHcpAudienceFilter, selection.composeHcpCommissioningFilter, selection.composeHcpAgeFilter,
     selection.composeRegionFilter, selection.composeCountryFilter, selection.composeTownFilter,
     selection.composeUncontactedOnly, composeReviewLimit(selection)]);
 }
@@ -1638,7 +1658,7 @@ function renderCompose() {
           <input class="select" id="compose-town" value="${esc(state.composeTownFilter)}" placeholder="e.g. London, Birmingham" />
         </div>
       </div>
-      ${state.composeSourceFilter==='hcp' ? renderHcpTargeting('compose-hcp', state.composeHcpAudienceFilter, state.composeHcpCommissioningFilter) : ''}
+      ${state.composeSourceFilter==='hcp' ? renderHcpTargeting('compose-hcp', state.composeHcpAudienceFilter, state.composeHcpCommissioningFilter, state.composeHcpAgeFilter) : ''}
       <div class="field">
         <label>Optional recipient limit (leave blank for all matching contacts)</label>
         <input class="select" type="number" id="compose-batch" value="${Number.isFinite(reviewLimit)?reviewLimit:''}" min="1" placeholder="All matching contacts" />
@@ -3482,6 +3502,7 @@ function renderModal() {
             <option value="bounced" ${c.status==='bounced'?'selected':''}>Bounced</option>
           </select>
         </div>` : ''}
+      ${currentSource === 'hcp' ? `<div class="field-row"><div class="field"><label for="m-hcp-age">Recipient age remit</label><select id="m-hcp-age">${Object.entries(HCP_AGE_LABELS).map(([k,l])=>`<option value="${k}" ${(c.hcp_age_group||'unconfirmed')===k?'selected':''}>${esc(l)}</option>`).join('')}</select></div></div><div class="field"><label for="m-hcp-age-evidence">Age-remit evidence</label><textarea id="m-hcp-age-evidence">${esc(c.hcp_age_evidence||'')}</textarea></div>` : ''}
       ${currentSource === 'hcp' ? `<div class="field-row"><div class="field"><label for="m-hcp-pathway">HCP service pathway</label><select id="m-hcp-pathway">${[['complex_care','Adult / children’s complex-care packages'],['mental_health','MH community / discharge / Section 117'],['both','Both pathways'],['needs_review','General HCP / service not specified'],['other','Other / excluded']].map(([k,l])=>`<option value="${k}" ${c.hcp_pathway===k?'selected':''}>${esc(l)}</option>`).join('')}</select></div><div class="field"><label for="m-hcp-readiness">Outreach / re-engagement status</label><select id="m-hcp-readiness">${Object.entries(HCP_READINESS_LABELS).map(([k,l])=>`<option value="${k}" ${(c.hcp_outreach_status||'ready')===k?'selected':''}>${esc(l)}</option>`).join('')}</select></div></div><div class="field"><label for="m-hcp-evidence">Role evidence / hold reason / re-engagement trigger</label><textarea id="m-hcp-evidence">${esc(c.hcp_qualification_notes||'')}</textarea><p class="muted">Before releasing a CQC or framework hold, record the published outcome or changed requirement. This does not change an unsubscribe or bounced status.</p></div>` : ''}
       ${currentSource==='hcp' && c.department==='case_management' ? `<div class="field"><label for="m-case-type">Case-management service</label><select id="m-case-type">${HCP_CASE_AUDIENCES.map(a=>`<option value="${esc(a.value)}" ${c.group_name===a.value?'selected':''}>${esc(a.l)}</option>`).join('')}</select></div>` : ''}
       <div class="field"><label>Notes</label><textarea id="m-notes" placeholder="Optional notes (the Source above is stored automatically — you don't need to type it here)">${esc(userNotes)}</textarea></div>
@@ -3596,23 +3617,23 @@ function bindEvents() {
     };
   });
 
-  for (const [id, key] of [['db-hcp-audience','hcpAudienceFilter'],['db-hcp-commissioning','hcpCommissioningFilter']]) {
+  for (const [id, key] of [['db-hcp-audience','hcpAudienceFilter'],['db-hcp-commissioning','hcpCommissioningFilter'],['db-hcp-age','hcpAgeFilter']]) {
     const el=document.getElementById(id);
-    if(el) el.onchange=async e=>{state[key]=e.target.value;if(key==='hcpAudienceFilter'){state.hcpAreaFilter=e.target.value.startsWith('cm_')?'case_management':'all';if(['cqc_hold','procurement_hold','needs_review','not_relevant','all'].includes(e.target.value))state.hcpReadyOnly=false;}state.page=1;await loadContactsPage();render();};
+    if(el) el.onchange=async e=>{state[key]=e.target.value;state.selected=new Set();if(key==='hcpAudienceFilter'){state.hcpAreaFilter=e.target.value.startsWith('cm_')?'case_management':'all';if(['cqc_hold','procurement_hold','needs_review','not_relevant','all'].includes(e.target.value))state.hcpReadyOnly=false;}state.page=1;await loadContactsPage();render();};
   }
   document.querySelectorAll('[data-hcp-view]').forEach(btn => {
     btn.onclick=async()=>{
       state.hcpAudienceFilter=btn.dataset.hcpView;
       state.hcpAreaFilter=btn.dataset.hcpView==='cm_all'?'case_management':'all';
       state.hcpReadyOnly=['complex_care','mental_health','cm_all'].includes(btn.dataset.hcpView);
-      state.hcpCommissioningFilter='all';state.regionFilter='';state.countryFilter='';state.search='';
+      state.hcpCommissioningFilter='all';state.hcpAgeFilter='all';state.regionFilter='';state.countryFilter='';state.search='';
       state.subTab='eligible';state.dbStage='all';state.page=1;
       await loadContactsPage();render();
     };
   });
   const hcpReset=document.getElementById('hcp-reset-filters');
   if(hcpReset) hcpReset.onclick=async()=>{
-    state.hcpAudienceFilter='all';state.hcpAreaFilter='all';state.hcpCommissioningFilter='all';
+    state.hcpAudienceFilter='all';state.hcpAreaFilter='all';state.hcpCommissioningFilter='all';state.hcpAgeFilter='all';
     state.hcpReadyOnly=false;
     state.regionFilter='';state.countryFilter='';state.search='';state.subTab='eligible';state.dbStage='all';state.page=1;
     await loadContactsPage();render();
@@ -3826,6 +3847,7 @@ function bindEvents() {
           state.composeAreaFilter=state.hcpAreaFilter;
           state.composeHcpAudienceFilter=state.hcpAudienceFilter;
           state.composeHcpCommissioningFilter=state.hcpCommissioningFilter;
+          state.composeHcpAgeFilter=state.hcpAgeFilter;
           state.composeListFilter=state.subTab;
         }
         state.composeSpecialtyFilter = state.ahpSpecialtyFilter || 'all';
@@ -3918,8 +3940,8 @@ function bindEvents() {
   if (composeTemplate) composeTemplate.onchange = (e) => { state.composeTemplateId = e.target.value; render(); };
   const composeList = $('#compose-list');
   const composeSource = $('#compose-source');
-  if (composeSource) composeSource.onchange = (e) => { state.composeSourceFilter = e.target.value; state.composeSelectedIds=[]; state.composeProviderFilter='all'; state.composeSpecialtyFilter = 'all'; state.composeAreaFilter = 'all'; state.composeHcpAudienceFilter='all'; state.composeHcpCommissioningFilter='all'; state.composeListFilter=state.composeSourceFilter==='hcp'?'eligible':'lead'; state.composePreviewCounts = null; render(); };
-  for (const [id,key] of [['compose-hcp-audience','composeHcpAudienceFilter'],['compose-hcp-commissioning','composeHcpCommissioningFilter']]) {
+  if (composeSource) composeSource.onchange = (e) => { state.composeSourceFilter = e.target.value; state.composeSelectedIds=[]; state.composeProviderFilter='all'; state.composeSpecialtyFilter = 'all'; state.composeAreaFilter = 'all'; state.composeHcpAudienceFilter='all'; state.composeHcpCommissioningFilter='all';state.composeHcpAgeFilter='all'; state.composeListFilter=state.composeSourceFilter==='hcp'?'eligible':'lead'; state.composePreviewCounts = null; render(); };
+  for (const [id,key] of [['compose-hcp-audience','composeHcpAudienceFilter'],['compose-hcp-commissioning','composeHcpCommissioningFilter'],['compose-hcp-age','composeHcpAgeFilter']]) {
     const el=document.getElementById(id);
     if(el) el.onchange=e=>{state[key]=e.target.value;if(key==='composeHcpAudienceFilter' && e.target.value.startsWith('cm_'))state.composeAreaFilter='case_management';state.composePreviewCounts=null;render();};
   }
@@ -4152,6 +4174,12 @@ function bindModalEvents() {
       if (overlay.querySelector('#m-source').value === 'hcp' && hcpPathway) {
         const caseType=overlay.querySelector('#m-case-type');
         if(caseType) payload.group_name=caseType.value;
+        const age=overlay.querySelector('#m-hcp-age').value;
+        const evidence=overlay.querySelector('#m-hcp-age-evidence').value.trim();
+        if(age!==(c.hcp_age_group||'unconfirmed') || evidence!==(c.hcp_age_evidence||'')) {
+          if(age!=='unconfirmed'&&!evidence)return toast('Record the mailbox, role or source supporting this age remit.','error');
+          payload.hcp_age_group=age;payload.hcp_age_evidence=evidence||null;payload.hcp_age_reviewed_at=new Date().toISOString();
+        }
         payload.hcp_pathway = hcpPathway.value;
         payload.hcp_outreach_status = overlay.querySelector('#m-hcp-readiness').value;
         payload.hcp_qualification_notes = overlay.querySelector('#m-hcp-evidence').value.trim();
@@ -4429,7 +4457,8 @@ async function eshotMediaRequest(payload, binary=false) {
 async function openEshotReview(audience,template,ids,options,recipients,onQueued,batchNote='') {
   if(!window.EshotReview)throw new Error('Reload the app to enable email preview.');
   const userId=state.user?.id;
-  return window.EshotReview.open({audience,template:{...template},recipients,options:{...options},batchNote,
+  const ageReview=audience==='contacts'&&options.source==='hcp'?hcpAgeReview(recipients,template):null;
+  return window.EshotReview.open({audience,template:{...template},recipients,options:{...options},batchNote,ageReview,
     isCurrent:()=>state.user?.id===userId,
     api:eshotMediaRequest,
     queue:async extra=>{

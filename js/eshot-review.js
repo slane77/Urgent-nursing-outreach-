@@ -16,6 +16,7 @@
     overlay.className='eshot-overlay';
     overlay.innerHTML=`<section class="eshot-dialog" role="dialog" aria-modal="true" aria-labelledby="eshot-title" tabindex="-1">
       <header class="eshot-header"><div><p class="eshot-eyebrow">CAMPAIGN REVIEW</p><h2 id="eshot-title">Preview your email</h2><p>${config.recipients.length.toLocaleString()} recipients · ${esc(config.template.name)}</p></div><button type="button" class="btn" data-close aria-label="Close email preview">Back to editing</button></header>
+      ${config.ageReview?`<div class="eshot-age-review" style="padding:12px 24px;background:#f4f7fa;border-bottom:1px solid #dce3e9"><strong>Recipient age remit</strong><p style="margin:4px 0">${esc(config.ageReview.summary)}</p>${config.ageReview.warning?`<p role="status" style="margin:4px 0;color:#795400">${esc(config.ageReview.warning)}</p>`:''}</div>`:''}
       <div class="eshot-grid"><main class="eshot-main">
         <div class="eshot-recipient-controls"><label>Find a recipient<input class="search" id="eshot-search" placeholder="Search name, organisation or email" /></label><label>Preview for<select class="select" id="eshot-recipient"></select></label></div>
         <div class="eshot-message-status" role="status" aria-live="polite"></div>
