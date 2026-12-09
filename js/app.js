@@ -193,6 +193,7 @@ const STATUS_LABEL = { lead: 'Leads', live: 'Live', unsubscribed: 'Unsubscribes'
 // Source is encoded as a tag inside the notes field. GP surgery is the default
 // (no tag) — it's identified by exclusion. All other sources have a known tag.
 const MODAL_SOURCE_TAGS = {
+  prison_health: 'Source: Prison Health',
   gp_surgery:      null,
   hse:             'Source: HSE',
   children_homes:  'Ofsted Register',
@@ -376,6 +377,7 @@ function renderHcpTargeting(prefix, audience, area, age='all') {
   </div><p class="muted">${audience.startsWith('cm_') ? 'Match the message to the case manager’s service. Use the HCP – Case managers templates; use the supplier-partnership template for rehabilitation networks. ' : ''}Sending includes only relevant routes with an active email status. Review named contacts and shared inboxes together.</p><details class="hcp-help"><summary>What the lists mean</summary><p>Relevant outreach routes are not confirmation of provider approval or live demand. Case-management lists show held records too; Compose excludes these from sending. CQC and framework holds stay available for re-engagement. Published email addresses are not a deliverability guarantee.</p></details>`;}
 
 const MODAL_SOURCE_OPTIONS = [
+  { k: 'prison_health', l: 'Prison Health' },
   { k: 'gp_surgery',      l: 'GP Surgery' },
   { k: 'hse',             l: 'HSE (Ireland)' },
   { k: 'children_homes',  l: "Children's Home" },
@@ -775,7 +777,7 @@ async function openDatabaseView(stage = 'all', source = 'all') {
 
 async function changeDatabaseSource(source) {
   const keepIntake=isRecentImportView(state.dbStage);
-  Object.assign(state,{sourceFilter:source,subTab:keepIntake?'all':source==='hcp'?'eligible':'lead',
+  Object.assign(state,{prisonRoleFilter:'all',prisonSiteFilter:'all',sourceFilter:source,subTab:keepIntake?'all':source==='hcp'?'eligible':'lead',
     dbStage:keepIntake?state.dbStage:'all',ahpSpecialtyFilter:'all',hcpAreaFilter:'all',hcpAudienceFilter:'all',hcpCommissioningFilter:'all',hcpAgeFilter:'all',selected:new Set(),
     page:1,search:'',regionFilter:'',countryFilter:'',dbBandFilter:'',outreachCampaign:'',hcpReadyOnly:source==='hcp',dbDrawer:null});
   await Promise.all([loadSourceStatusCounts(),loadContactsPage()]);render();
@@ -831,7 +833,10 @@ function applyContactFilters(query) {
       .not('notes', 'ilike', '%Source: HSE%')
       .not('notes', 'ilike', '%Source: NHS Scotland%')
       .not('notes', 'ilike', '%Source: FOI%')
+      .not('notes', 'ilike', '%Source: Prison Health%')
       .not('notes', 'ilike', '%Source: HCP Complex Care%');
+  } else if (sf === 'prison_health') {
+    query = applyPrisonHealthFilters(query.ilike('notes','%Source: Prison Health%'));
   } else if (sf === 'foi') {
     query = query.ilike('notes', '%Source: FOI%');
   } else if (sf === 'hcp') {
@@ -900,6 +905,8 @@ async function loadContactsPage(preserveSelection = false) {
   state.loadingPage = true;
   if(!preserveSelection)state.selected = new Set();
   if(state.view==='database' && typeof renderContactWorkspace==='function')render();
+  if(state.sourceFilter==='prison_health') await loadPrisonHealthData();
+  if(requestId!==contactsPageRequest)return;
   const start = (state.page - 1) * state.pageSize;
   const end = start + state.pageSize - 1;
 
@@ -1034,9 +1041,11 @@ function applyComposeSourceFilter(q, source) {
       .not('notes', 'ilike', '%Source: HSE%')
       .not('notes', 'ilike', '%Source: NHS Scotland%')
       .not('notes', 'ilike', '%Source: FOI%')
+      .not('notes', 'ilike', '%Source: Prison Health%')
       .not('notes', 'ilike', '%Source: HCP Complex Care%');
   }
   const SOURCE_TAGS = {
+    prison_health: 'Source: Prison Health',
     children_homes:  'Ofsted Register',
     hse:             'Source: HSE',
     agency:          'Source: Agency Outreach',
@@ -1353,7 +1362,7 @@ function renderTemplates() {
 
 
 
-const COMPOSE_SRC_LABELS = { all:'ALL SOURCES \u26a0', gp_surgery:'GP Surgeries', children_homes:"Children's Homes", agency:'Agency Outreach', private_theatre:'Theatres', ahp:'NHS Jobs AHP', nhs_scotland:'NHS Scotland (AHP)', hse:'HSE (Ireland)', care_home:'Care Homes', bms:'BMS', sterile:'Sterile Services', nhs_staffbank:'NHS Staff Banks', camhs:'CAMHS', anp:'ANP', enp:'ENP', foi:'FOI – NHS Trusts', hcp:'Homecare Providers – Complex Care Clients' };
+const COMPOSE_SRC_LABELS = { prison_health:'Prison Health', all:'ALL SOURCES \u26a0', gp_surgery:'GP Surgeries', children_homes:"Children's Homes", agency:'Agency Outreach', private_theatre:'Theatres', ahp:'NHS Jobs AHP', nhs_scotland:'NHS Scotland (AHP)', hse:'HSE (Ireland)', care_home:'Care Homes', bms:'BMS', sterile:'Sterile Services', nhs_staffbank:'NHS Staff Banks', camhs:'CAMHS', anp:'ANP', enp:'ENP', foi:'FOI – NHS Trusts', hcp:'Homecare Providers – Complex Care Clients' };
 function composeSourceLabel() { if(state.composeSourceFilter==='care_home' && state.composeProviderFilter==='supported_living')return 'Supported living providers'; if(state.composeSourceFilter==='care_home' && state.composeProviderFilter==='complex_care_provider')return 'Complex-care providers'; return COMPOSE_SRC_LABELS[state.composeSourceFilter] || state.composeSourceFilter || 'ALL SOURCES \u26a0'; }
 function composeSenderFields() {
   const s = state.composeSourceFilter;
@@ -1588,6 +1597,7 @@ function renderCompose() {
               {k:'children_homes', l:"Children's Homes"},
               {k:'agency',         l:'Agency Outreach'},
               {k:'private_theatre',l:'Theatres'},
+              {k:'prison_health',  l:'Prison Health'},
               {k:'ahp',            l:'AHP (NHS Jobs)'},
               {k:'nhs_scotland',   l:'NHS Scotland (AHP)'},
               {k:'hse',            l:'HSE (Ireland)'},
@@ -3321,6 +3331,7 @@ function renderSettings() {
     {k:'gp_surgery',label:'GP Surgeries'},
     {k:'children_homes',label:"Children's Homes"},
     {k:'agency',label:'Agency Outreach'},
+    {k:'prison_health',label:'Prison Health'},
     {k:'ahp',label:'AHP (NHS Jobs)'},
     {k:'private_theatre',label:'Theatres'},
     {k:'care_home',label:'Care Homes'},
@@ -3571,6 +3582,7 @@ function renderModal() {
 
 function bindEvents() {
   if(typeof bindContactWorkspace==='function')bindContactWorkspace();
+  if(typeof bindPrisonHealth==='function')bindPrisonHealth();
   const activityTeam=document.getElementById('user-activity-team');
   if(activityTeam)activityTeam.onchange=e=>{state.userActivityTeam=e.target.value;render();};
   const activityAudience=document.getElementById('user-activity-audience');

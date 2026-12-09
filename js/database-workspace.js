@@ -1,5 +1,6 @@
 // Shared contact workspace. Sending remains in the existing reviewed campaign flow.
 const DB_SOURCES=[
+ ['prison_health','Prison Health','Healthcare providers'],
  ['all','All databases','Overview'],['hcp','Homecare Providers','Care partnerships'],
  ['ahp','NHS Jobs · England','NHS recruitment'],['nhs_scotland','NHS Scotland','NHS recruitment'],['hse','HSE · Ireland','NHS recruitment'],
  ['anp','Advanced nurse practitioners','NHS recruitment'],['enp','Emergency nurse practitioners','NHS recruitment'],
@@ -7,7 +8,7 @@ const DB_SOURCES=[
  ['private_theatre','Theatres','Other databases'],['agency','Agency outreach','Other databases'],['foi','FOI · NHS trusts','Other databases']
 ];
 const DB_SPECIALTIES=[['all','All specialties'],['physiotherapy','Physiotherapy'],['occupational_therapy','Occupational therapy'],['radiography','Radiography'],['speech_language','Speech & language'],['dietetics','Dietetics'],['podiatry','Podiatry'],['orthoptics','Orthoptics'],['art_therapy','Arts therapies'],['paramedic','Paramedic'],['prosthetics','Prosthetics'],['pharmacy','Pharmacy'],['biomedical_science','Biomedical science'],['sterile_services','Sterile services'],['mental_health','Mental health'],['camhs','CAMHS'],['operating_theatres','Theatres'],['audiology','Audiology'],['gp_surgery','GP surgeries']];
-const DB_VIEW_KEYS=['sourceFilter','subTab','dbStage','search','regionFilter','countryFilter','ahpSpecialtyFilter','hcpAreaFilter','hcpAudienceFilter','hcpCommissioningFilter','hcpAgeFilter','hcpReadyOnly','dbOwnerFilter','dbBandFilter','recentImportPeriod','recentImportUncontactedOnly','sortKey','sortDir','outreachCampaign'];
+const DB_VIEW_KEYS=['prisonRoleFilter','prisonSiteFilter','sourceFilter','subTab','dbStage','search','regionFilter','countryFilter','ahpSpecialtyFilter','hcpAreaFilter','hcpAudienceFilter','hcpCommissioningFilter','hcpAgeFilter','hcpReadyOnly','dbOwnerFilter','dbBandFilter','recentImportPeriod','recentImportUncontactedOnly','sortKey','sortDir','outreachCampaign'];
 const OUTREACH_LISTS=[
  {key:'20261201-01-supported',source:'care_home',label:'1a. Supported living providers'},
  {key:'20261201-01-complex',source:'care_home',label:'1b. Complex-care providers'},
@@ -35,7 +36,7 @@ function dbDate(s){return s?new Date(s.length===10?s+'T12:00:00Z':s).toLocaleDat
 function dbSafeUrl(s){try{const u=new URL(s);return ['http:','https:'].includes(u.protocol)?u.href:'';}catch{return '';}}
 function dbIsJobs(){return ['ahp','nhs_scotland','hse','anp','enp'].includes(state.sourceFilter);}
 function dbStatus(c){if(c.outreach_protected)return 'Protected';return c.status==='bounced'?'Bounced':c.status==='unsubscribed'?'Unsubscribed':c.status==='live'?'Live':({new:'Uncontacted',contacted:'Contacted',responded:'Responded',meeting:'Meeting'})[effectiveContactStage(c)]||'Lead';}
-function dbService(c){return state.sourceFilter==='hcp'?({complex_care:'Complex care',mental_health:'Mental health',both:'Complex care & mental health',needs_review:'General HCP',other:'Other'})[c.hcp_pathway]||'General HCP':dbIsJobs()?extractSpecialty(c.notes).replaceAll('_',' '):(c.care_group&&c.care_group!==c.org?c.care_group:c.job_title)||'—';}
+function dbService(c){if(state.sourceFilter==='prison_health')return prisonHealthContactSummary(c);return state.sourceFilter==='hcp'?({complex_care:'Complex care',mental_health:'Mental health',both:'Complex care & mental health',needs_review:'General HCP',other:'Other'})[c.hcp_pathway]||'General HCP':dbIsJobs()?extractSpecialty(c.notes).replaceAll('_',' '):(c.care_group&&c.care_group!==c.org?c.care_group:c.job_title)||'—';}
 function dbOwnerOptions(includeAll=true){return [...(includeAll?[['all','Team view'],['mine','My contacts'],['unassigned','Unassigned']]:[['','Unassigned']]),...(state.dbDirectory||[]).filter(p=>!p.activity_archived).map(p=>[p.user_id,p.full_name])];}
 async function loadDbDirectory(){
  if(!state.user||state.dbDirectoryFor===state.user.id)return;
@@ -46,6 +47,10 @@ async function loadDbDirectory(){
 function dbSavedFilters(){return Object.fromEntries(DB_VIEW_KEYS.map(k=>[k,state[k]]));}
 function dbAppliedFilters(){
  const result=[];
+ if(state.sourceFilter==='prison_health'){
+  if(state.prisonRoleFilter&&state.prisonRoleFilter!=='all')result.push(['prisonRoleFilter',state.prisonRoleFilter]);
+  if(state.prisonSiteFilter&&state.prisonSiteFilter!=='all')result.push(['prisonSiteFilter',state.prisonSiteFilter]);
+ }
  if(state.outreachCampaign)result.push(['outreachCampaign',OUTREACH_LISTS.find(l=>l.key===state.outreachCampaign)?.label||'Outreach list']);
  if(state.search)result.push(['search','Search: '+state.search]);
  if(state.regionFilter)result.push(['regionFilter','Area: '+state.regionFilter]);
@@ -79,6 +84,7 @@ function renderContactWorkspace(){
   ${prefs.pins?.length?`<div class="db-pins">${sources.filter(s=>prefs.pins.includes(s[0])).map(s=>`<button class="db-link" data-db-source="${s[0]}">${esc(s[1])}</button>`).join('')}</div>`:''}
   ${state.dbSavingView?'<form id="db-save-view-form" class="db-save-form"><label for="db-view-name">View name</label><input id="db-view-name" maxlength="60" required placeholder="e.g. London case managers" /><button class="btn primary" type="submit">Save on this browser</button><button class="btn" type="button" id="db-save-view-cancel">Cancel</button></form>':''}
   <nav class="db-worklists" aria-label="Contact work lists">${[['all',hcp?'Leads & relationships':'Leads'],['new','Uncontacted'],['recent','Recently added'],...(hcp?[['ready','Ready for outreach']]:[]),['followup','Follow-ups due'],['responded','Responded'],['meeting','Meetings'],['protected','Protected']].map(([k,l])=>`<button class="${activeList===k?'active':''}" data-db-work="${k}" ${activeList===k?'aria-current="page"':''}>${l}</button>`).join('')}<label class="db-more-list">Other lists<select id="db-other-list" aria-label="Other contact lists"><option value="">Choose…</option>${dbOptions([['contacted','Contacted'],['lead','Leads'],['live','Live relationships'],['bounced','Bounced emails'],['unsubscribed','Unsubscribed'],...(hcp?[['cqc_hold','CQC re-engagement'],['procurement_hold','Framework / onboarding']]:[])],activeList)}</select></label></nav>
+  ${state.sourceFilter==='prison_health'?renderPrisonHealthPanel():''}
   <div class="db-searchbar"><input class="search" id="search-input" aria-label="Search contacts" placeholder="Search contacts, organisations, emails or locations…" value="${esc(state.search)}" />
    ${hcp?`<select class="select" id="db-main-audience" aria-label="HCP audience">${dbOptions([['all','All HCP leads'],['complex_care','Complex-care commissioning'],['mental_health','Mental-health commissioning'],['cm_all','Case management']],['complex_care','mental_health','cm_all'].includes(state.hcpAudienceFilter)?state.hcpAudienceFilter:'all')}</select>`:jobs?`<select class="select" id="db-specialty" aria-label="Specialty">${dbOptions(DB_SPECIALTIES,state.ahpSpecialtyFilter)}</select>`:''}
    <button class="btn" id="db-more-filters" aria-expanded="${!!state.dbMoreFilters}">Filters${filters.length?' · '+filters.length:''}</button><button class="db-link" id="db-clear-filters">Clear all</button>
@@ -165,8 +171,8 @@ function bindContactWorkspace(){
  on('db-band-filter','onchange',async e=>{state.dbBandFilter=e.target.value.trim();await dbReload();});
  on('db-main-audience','onchange',async e=>{state.hcpAudienceFilter=e.target.value;state.hcpAreaFilter='all';state.hcpReadyOnly=false;await dbReload();});
  on('db-more-filters','onclick',()=>{state.dbMoreFilters=!state.dbMoreFilters;render();});
- on('db-clear-filters','onclick',async()=>{Object.assign(state,{outreachCampaign:'',search:'',regionFilter:'',countryFilter:'',dbOwnerFilter:'all',dbBandFilter:'',ahpSpecialtyFilter:'all',hcpAreaFilter:'all',hcpAudienceFilter:'all',hcpCommissioningFilter:'all',hcpAgeFilter:'all',hcpReadyOnly:false});await dbWorkList('all');});
- document.querySelectorAll('[data-db-clear]').forEach(e=>e.onclick=async()=>{const k=e.dataset.dbClear;state[k]=['dbOwnerFilter','ahpSpecialtyFilter','hcpAreaFilter','hcpAudienceFilter','hcpCommissioningFilter','hcpAgeFilter'].includes(k)?'all':'';await dbReload();});
+ on('db-clear-filters','onclick',async()=>{Object.assign(state,{prisonRoleFilter:'all',prisonSiteFilter:'all',outreachCampaign:'',search:'',regionFilter:'',countryFilter:'',dbOwnerFilter:'all',dbBandFilter:'',ahpSpecialtyFilter:'all',hcpAreaFilter:'all',hcpAudienceFilter:'all',hcpCommissioningFilter:'all',hcpAgeFilter:'all',hcpReadyOnly:false});await dbWorkList('all');});
+ document.querySelectorAll('[data-db-clear]').forEach(e=>e.onclick=async()=>{const k=e.dataset.dbClear;state[k]=['prisonRoleFilter','prisonSiteFilter','dbOwnerFilter','ahpSpecialtyFilter','hcpAreaFilter','hcpAudienceFilter','hcpCommissioningFilter','hcpAgeFilter'].includes(k)?'all':'';await dbReload();});
  on('db-sort','onchange',async e=>{[state.sortKey,state.sortDir]=e.target.value.split(':');await dbReload();});
  on('db-pin-source','onclick',()=>{const p=dbPreferences();p.pins=(p.pins||[]).includes(state.sourceFilter)?p.pins.filter(x=>x!==state.sourceFilter):[...(p.pins||[]),state.sourceFilter];saveDbPreferences(p);render();});
  on('db-save-view','onclick',()=>{state.dbSavingView=true;render();document.getElementById('db-view-name')?.focus();});

@@ -1,6 +1,7 @@
 export const STOPPED_MAILSHOTS = new Set(['93c3ea54-e62d-4705-b95d-3e47e7f8c060']);
 export const CANCEL_DETAIL = 'Cancellation requested before dispatch';
 export const SOURCE_TAGS = {
+  prison_health:'Source: Prison Health',
   children_homes:'Ofsted Register', agency:'Source: Agency Outreach',
   ahp:'Source: NHS Jobs AHP', nhs_scotland:'Source: NHS Scotland', hse:'Source: HSE',
   private_theatre:'Source: Theatres', care_home:'Source: Care Home',
