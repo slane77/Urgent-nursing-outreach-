@@ -1396,6 +1396,7 @@ function updateCandSendProgressText() {
 }
 
 function canSendContactSource(profile, source) {
+  if(source==='prison_health') return false; // Research/contact management only; sending integration not enabled.
   if(!profile || !source || source==='all' || !COMPOSE_SRC_LABELS[source]) return false;
   return profile.role==='admin' || (Array.isArray(profile.allowed_sources) && profile.allowed_sources.includes(source));
 }
